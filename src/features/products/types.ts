@@ -53,7 +53,7 @@ export interface RelatedProductSummary {
   id: string;
   name: string;
   slug: string;
-  sku: string;
+  sku?: string | null;
   imageUrl?: string | null;
   price?: number | null;
   priceVisibility?: boolean | string;
@@ -71,7 +71,7 @@ export interface Product {
   id: string;
   name: string;
   slug?: string;
-  sku: string;
+  sku?: string | null;
   brandId: string;
   categoryId: string;
   shortDescription?: string | null;
@@ -112,7 +112,7 @@ export interface Product {
 
 export interface CreateProductRequest {
   name: string;
-  sku?: string;
+  sku?: string | null;
   brandId: string;
   categoryId: string;
   shortDescription?: string | null;

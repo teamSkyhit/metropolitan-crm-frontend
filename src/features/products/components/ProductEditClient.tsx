@@ -172,7 +172,10 @@ export function ProductEditClient({ id }: { id: string }) {
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <div className="flex-1">
-          <PageHeader title={product.name} description={`SKU: ${product.sku}`} />
+          <PageHeader
+            title={product.name}
+            description={product.sku ? `SKU: ${product.sku}` : undefined}
+          />
         </div>
         <Button
           variant="outline"

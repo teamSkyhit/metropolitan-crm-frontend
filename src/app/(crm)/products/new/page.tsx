@@ -21,7 +21,6 @@ import {
 } from '@/features/products/types';
 import { useCreateProduct } from '@/features/products/hooks/useProduct';
 import { productsService } from '@/features/products/products.service';
-import { generateFallbackSku } from '@/features/products/utils/sku';
 import { useRouter } from 'next/navigation';
 function getErrorMessage(err: unknown, defaultMsg: string): string {
   const errorObj = err as {
@@ -103,15 +102,8 @@ export default function CreateProductPage() {
     const subresourceErrors: string[] = [];
 
     // STEP 1: Create Core Product Record
-    // Ensure SKU is non-empty to satisfy backend database validation
-    const ensuredSku = (coreData.sku || '').trim() || generateFallbackSku(coreData.name);
-    const resolvedCoreData: CreateProductRequest = {
-      ...(coreData as CreateProductRequest),
-      sku: ensuredSku,
-    };
-
     try {
-      const res = await createProduct.mutateAsync(resolvedCoreData);
+      const res = await createProduct.mutateAsync(coreData as CreateProductRequest);
       newProductId = res.data.id;
     } catch (err: unknown) {
       // If backend has strict validation rejecting unmigrated columns (e.g. older develop branch),
@@ -132,15 +124,15 @@ export default function CreateProductPage() {
       if (hasUnrecognizedKeys) {
         try {
           const baseCoreData: CreateProductRequest = {
-            name: resolvedCoreData.name!,
-            sku: resolvedCoreData.sku!,
-            brandId: resolvedCoreData.brandId!,
-            categoryId: resolvedCoreData.categoryId!,
-            description: resolvedCoreData.description ?? null,
-            price: resolvedCoreData.price ?? null,
-            priceVisibility: resolvedCoreData.priceVisibility ?? false,
-            status: resolvedCoreData.status ?? 'DRAFT',
-            hotDeal: resolvedCoreData.hotDeal ?? false,
+            name: coreData.name!,
+            sku: coreData.sku,
+            brandId: coreData.brandId!,
+            categoryId: coreData.categoryId!,
+            description: coreData.description ?? null,
+            price: coreData.price ?? null,
+            priceVisibility: coreData.priceVisibility ?? false,
+            status: coreData.status ?? 'DRAFT',
+            hotDeal: coreData.hotDeal ?? false,
           };
           const fallbackRes = await createProduct.mutateAsync(baseCoreData);
           newProductId = fallbackRes.data.id;

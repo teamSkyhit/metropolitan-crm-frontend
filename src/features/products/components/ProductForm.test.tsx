@@ -76,4 +76,21 @@ describe('ProductForm', () => {
       })
     );
   });
+
+  it('submits valid form without SKU when SKU is omitted without generating temporary SKU', () => {
+    const onSubmit = vi.fn();
+    render(<ProductForm mode="create" onSubmit={onSubmit} isPending={false} />);
+
+    fireEvent.change(screen.getByLabelText(/Product Name/), {
+      target: { value: 'Industrial Gearbox' },
+    });
+    fireEvent.change(screen.getByLabelText(/Brand/), { target: { value: 'brand-1' } });
+    fireEvent.change(screen.getByLabelText(/Category/), { target: { value: 'category-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Product' }));
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    const payload = onSubmit.mock.calls[0][0];
+    expect(payload.sku).toBeUndefined();
+    expect(payload.name).toBe('Industrial Gearbox');
+  });
 });

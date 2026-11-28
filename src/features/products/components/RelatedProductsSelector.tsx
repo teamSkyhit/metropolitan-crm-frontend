@@ -42,7 +42,7 @@ export function RelatedProductsSelector({
     id: string;
     name: string;
     slug?: string;
-    sku: string;
+    sku?: string | null;
     imageUrl?: string | null;
     price?: number | null;
     priceVisibility?: boolean;

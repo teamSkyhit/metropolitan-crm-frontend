@@ -25,7 +25,6 @@ import toast from 'react-hot-toast';
 import { mediaService } from '@/features/media/media.service';
 import { MediaSelectorModal } from '@/features/media/components/MediaSelectorModal';
 import { Media } from '@/features/media/types';
-import { generateFallbackSku } from '../utils/sku';
 
 type FormErrors = Partial<Record<keyof CreateProductRequest, string>>;
 
@@ -236,9 +235,13 @@ export function ProductForm({
     }
     payload.priceVisibility = payload.price ? Boolean(formData.priceVisibility) : false;
 
-    // Use user-provided SKU or auto-generate fallback to satisfy backend non-empty requirement
+    // SKU is optional: preserve user-provided SKU if present, otherwise omit it (no fake temporary SKUs)
     const trimmedSku = (payload.sku || '').trim();
-    payload.sku = trimmedSku || generateFallbackSku(payload.name);
+    if (trimmedSku) {
+      payload.sku = trimmedSku;
+    } else {
+      delete payload.sku;
+    }
     if (payload.name) payload.name = payload.name.trim();
 
     payload.shortDescription = payload.shortDescription?.trim() || null;
@@ -722,7 +725,7 @@ export function ProductForm({
                 )}
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Catalog tracking identifier. Required by the backend for product creation.
+                Catalog tracking identifier (optional).
               </p>
             </div>
           </div>
@@ -758,16 +761,6 @@ export function ProductForm({
               <label htmlFor="sku" className="block text-sm font-medium text-gray-700">
                 SKU (Internal Reference) (Optional)
               </label>
-              <button
-                type="button"
-                onClick={() => {
-                  const generated = generateFallbackSku(formData.name);
-                  setFormData((prev) => ({ ...prev, sku: generated }));
-                }}
-                className="text-xs font-semibold text-[var(--color-metro-navy)] hover:underline"
-              >
-                Auto-generate SKU
-              </button>
             </div>
             <Input
               id="sku"
@@ -778,14 +771,14 @@ export function ProductForm({
               value={formData.sku || ''}
               onChange={handleChange}
               disabled={isPending || readOnly}
-              placeholder="Leave blank to auto-generate (e.g. SKU-XXXX)"
+              placeholder="e.g. BON-HDO-100 (optional)"
               aria-invalid={!!errors.sku}
               aria-describedby={errors.sku ? 'sku-error' : 'sku-help'}
               className={fieldClass('sku')}
             />
             <p id="sku-help" className="text-xs text-gray-500">
-              Optional internal code for inventory tracking. If left blank, a unique internal SKU
-              will be automatically generated upon saving to satisfy backend requirements.
+              Optional internal code for inventory tracking. If left blank, no temporary SKU will be
+              generated or pushed.
             </p>
             {errors.sku && (
               <p
