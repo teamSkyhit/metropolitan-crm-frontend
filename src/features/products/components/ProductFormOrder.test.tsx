@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProductForm } from './ProductForm';
 import { ProductSpecificationsEditor } from './ProductSpecificationsEditor';
 import { ProductKeyBenefitsEditor } from './ProductKeyBenefitsEditor';
+import { ProductOverviewEditor } from './ProductOverviewEditor';
 
 const createTestQueryClient = () =>
   new QueryClient({
@@ -53,7 +54,7 @@ vi.mock('../hooks/useProduct', () => ({
 afterEach(cleanup);
 
 describe('Product CMS Order & Content Structure Alignment', () => {
-  it('renders Basic Information, Description, Brand, and Internal SKU in proper logical sections', () => {
+  it('renders Basic Information and Brand without Product Description or Internal Reference & Inventory', () => {
     const onSubmit = vi.fn();
     renderWithClient(<ProductForm mode="create" onSubmit={onSubmit} isPending={false} />);
 
@@ -62,50 +63,44 @@ describe('Product CMS Order & Content Structure Alignment', () => {
     expect(screen.getByLabelText(/Product Name/)).toBeDefined();
     expect(screen.getByLabelText(/Category/)).toBeDefined();
 
-    // Section 2: Product Description
-    expect(screen.getByText('2. Product Description')).toBeDefined();
+    // Product Description section is removed from CRM
+    expect(screen.queryByText('2. Product Description')).toBeNull();
     expect(
-      screen.getByPlaceholderText(/Detailed description with markdown formatting/i)
-    ).toBeDefined();
+      screen.queryByPlaceholderText(/Detailed description with markdown formatting/i)
+    ).toBeNull();
 
-    // Section 3: Brand
-    expect(screen.getByText('3. Brand')).toBeDefined();
+    // Section 2: Brand
+    expect(screen.getByText('2. Brand')).toBeDefined();
     expect(screen.getByLabelText(/Brand \*/)).toBeDefined();
 
-    // SKU labeled as Internal Reference & preserved for backend creation
-    expect(screen.getByText('Internal Reference & Inventory')).toBeDefined();
-    expect(screen.getByLabelText(/SKU \(Internal Reference\)/i)).toBeDefined();
+    // Internal Reference & Inventory (SKU) section is removed from CRM
+    expect(screen.queryByText('Internal Reference & Inventory')).toBeNull();
+    expect(screen.queryByLabelText(/SKU \(Internal Reference\)/i)).toBeNull();
 
-    // Product Overview marked as Optional
-    expect(screen.getByText('Product Overview (Optional)')).toBeDefined();
-    expect(screen.getAllByText(/Hidden on Website/i).length).toBeGreaterThan(0);
+    // Product Overview was moved out of core ProductForm into Supplementary sections
+    expect(screen.queryByText('Product Overview (Optional)')).toBeNull();
   });
 
-  it('includes description in submission payload', () => {
+  it('preserves existing description in submission payload when editing without rendering the section', () => {
     const onSubmit = vi.fn();
-    renderWithClient(<ProductForm mode="create" onSubmit={onSubmit} isPending={false} />);
-
-    fireEvent.change(screen.getByLabelText(/Product Name/), {
-      target: { value: 'Helical Reducer' },
-    });
-    fireEvent.change(screen.getByLabelText(/SKU \(Internal Reference\)/i), {
-      target: { value: 'HLR-200' },
-    });
-    fireEvent.change(screen.getByLabelText(/Brand \*/), {
-      target: { value: 'brand-bonfiglioli' },
-    });
-    fireEvent.change(screen.getByLabelText(/Category/), {
-      target: { value: 'cat-gearboxes' },
-    });
-
-    const descTextarea = screen.getByPlaceholderText(
-      /Detailed description with markdown formatting/i
+    renderWithClient(
+      <ProductForm
+        mode="edit"
+        initialData={{
+          name: 'Helical Reducer',
+          sku: 'HLR-200',
+          brandId: 'brand-bonfiglioli',
+          categoryId: 'cat-gearboxes',
+          description: 'Heavy-duty industrial gearbox engineered for mining.',
+        }}
+        onSubmit={onSubmit}
+        isPending={false}
+      />
     );
-    fireEvent.change(descTextarea, {
-      target: { value: 'Heavy-duty industrial gearbox engineered for mining.' },
-    });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Product' }));
+    expect(screen.queryByText('2. Product Description')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -118,11 +113,39 @@ describe('Product CMS Order & Content Structure Alignment', () => {
     );
   });
 
-  it('renders Technical Specifications with explicit Optional badge', () => {
-    renderWithClient(<ProductSpecificationsEditor value={[]} onChange={vi.fn()} />);
+  it('renders Technical Specifications with explicit Optional badge and no mid-page Save button in controlled mode', () => {
+    renderWithClient(
+      <ProductSpecificationsEditor
+        value={[]}
+        onChange={vi.fn()}
+        externalError="Both Key and Value are required for all specifications."
+      />
+    );
 
-    expect(screen.getByText('5. Technical Specifications')).toBeDefined();
+    expect(screen.getByText('4. Technical Specifications')).toBeDefined();
     expect(screen.getByText('Optional')).toBeDefined();
+    expect(screen.getByRole('button', { name: /Add Row/i })).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Save Specifications/i })).toBeNull();
+    expect(
+      screen.getByText('Both Key and Value are required for all specifications.')
+    ).toBeDefined();
+  });
+
+  it('supports hiding the inline submit bar and assigning formId for bottom-of-page submission', () => {
+    const onSubmit = vi.fn();
+    const { container } = renderWithClient(
+      <ProductForm
+        formId="product-core-form"
+        hideSubmitBar
+        mode="edit"
+        onSubmit={onSubmit}
+        isPending={false}
+      />
+    );
+
+    const formEl = container.querySelector('#product-core-form');
+    expect(formEl).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /Save Changes/i })).toBeNull();
   });
 
   it('dynamically displays Visible on Website when Key Benefits exist and Hidden on Website when empty', () => {
@@ -146,30 +169,24 @@ describe('Product CMS Order & Content Structure Alignment', () => {
     expect(screen.getAllByText(/Visible on Website/i).length).toBeGreaterThan(0);
   });
 
-  it('dynamically displays Visible on Website when SKU and Overview have data, and Hidden on Website when empty', () => {
-    // Empty state (create mode with no initial data)
-    const { unmount } = renderWithClient(
-      <ProductForm mode="create" onSubmit={vi.fn()} isPending={false} />
-    );
+  it('dynamically displays Visible on Website when Product Overview has data, and Hidden on Website when empty', () => {
+    // Empty state
+    const { unmount } = renderWithClient(<ProductOverviewEditor value={null} onChange={vi.fn()} />);
+    expect(screen.getByText('Product Overview (Optional)')).toBeDefined();
     expect(screen.getAllByText(/Hidden on Website/i).length).toBeGreaterThan(0);
     unmount();
 
-    // Populated state (edit mode with SKU and overview data)
+    // Populated state with overview text and diagram metadata
     renderWithClient(
-      <ProductForm
-        mode="edit"
-        initialData={{
-          name: 'Test Product',
-          sku: 'TEST-SKU-100',
-          overview: 'Comprehensive technical overview text.',
-          brandId: 'b1',
-          categoryId: 'c1',
-        }}
-        onSubmit={vi.fn()}
-        isPending={false}
+      <ProductOverviewEditor
+        value={
+          'Comprehensive technical overview text.\n\n<!-- [overview-image: https://cdn.example.com/diagram.png] -->'
+        }
+        onChange={vi.fn()}
       />
     );
 
     expect(screen.getAllByText(/Visible on Website/i).length).toBeGreaterThan(0);
+    expect(screen.getByAltText('Product Overview Diagram')).toBeDefined();
   });
 });

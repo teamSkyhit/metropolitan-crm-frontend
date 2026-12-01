@@ -10,6 +10,7 @@ import { ProductGalleryManager } from '@/features/products/components/ProductGal
 import { ProductVideoManager } from '@/features/products/components/ProductVideoManager';
 import { ProductDocumentManager } from '@/features/products/components/ProductDocumentManager';
 import { ProductKeyBenefitsEditor } from '@/features/products/components/ProductKeyBenefitsEditor';
+import { ProductOverviewEditor } from '@/features/products/components/ProductOverviewEditor';
 import { RelatedProductsSelector } from '@/features/products/components/RelatedProductsSelector';
 import { ProductSpecificationsEditor } from '@/features/products/components/ProductSpecificationsEditor';
 import {
@@ -54,6 +55,7 @@ export default function CreateProductPage() {
   const [specifications, setSpecifications] = useState<ProductSpecification[]>([]);
   const features: ProductFeature[] = [];
   const [benefits, setBenefits] = useState<ProductKeyBenefit[]>([]);
+  const [overview, setOverview] = useState<string | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<RelatedProductSummary[]>([]);
   const [localGalleryFiles, setLocalGalleryFiles] = useState<File[]>([]);
   const [localVideos, setLocalVideos] = useState<{ file: File; title: string }[]>([]);
@@ -103,7 +105,10 @@ export default function CreateProductPage() {
 
     // STEP 1: Create Core Product Record
     try {
-      const res = await createProduct.mutateAsync(coreData as CreateProductRequest);
+      const res = await createProduct.mutateAsync({
+        ...(coreData as CreateProductRequest),
+        overview: overview ?? coreData.overview ?? null,
+      });
       newProductId = res.data.id;
     } catch (err: unknown) {
       // If backend has strict validation rejecting unmigrated columns (e.g. older develop branch),
@@ -334,12 +339,11 @@ export default function CreateProductPage() {
           >
             {[
               ['#product-core', '1. Basic Info'],
-              ['#product-description', '2. Description'],
-              ['#product-brand', '3. Brand'],
-              ['#product-gallery', '4. Gallery'],
-              ['#product-specifications', '5. Specifications'],
-              ['#product-related', '6. Related Products'],
-              ['#product-legacy', '7. Inactive / Legacy'],
+              ['#product-brand', '2. Brand'],
+              ['#product-gallery', '3. Gallery'],
+              ['#product-specifications', '4. Specifications'],
+              ['#product-related', '5. Related Products'],
+              ['#product-legacy', '6. Inactive / Legacy'],
             ].map(([href, label]) => (
               <a
                 key={href}
@@ -359,25 +363,6 @@ export default function CreateProductPage() {
             >
               Cancel
             </Link>
-
-            <Button
-              type="submit"
-              form="product-core-form"
-              disabled={isSubmitting}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-metro-navy)] px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:opacity-95 disabled:opacity-50"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>Creating...</span>
-                </>
-              ) : (
-                <>
-                  <Save className="h-3.5 w-3.5" />
-                  <span>Create Product</span>
-                </>
-              )}
-            </Button>
           </div>
         </div>
       </div>
@@ -443,19 +428,25 @@ export default function CreateProductPage() {
 
       {/* Sequential Form Sections Matching Website Flow */}
       <div className="space-y-8">
-        {/* Core Product Form: Basic Info, Description, Brand, SKU, Overview, SEO */}
+        {/* Core Product Form: Basic Info, Brand, SEO */}
         <div id="product-core" className="scroll-mt-24">
-          <ProductForm mode="create" onSubmit={handleSubmit} isPending={isSubmitting} />
+          <ProductForm
+            formId="product-core-form"
+            hideSubmitBar
+            mode="create"
+            onSubmit={handleSubmit}
+            isPending={isSubmitting}
+          />
         </div>
 
-        {/* 4. Product Gallery */}
+        {/* 3. Product Gallery */}
         <section
           id="product-gallery"
           className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
         >
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-3 mb-4 gap-2">
             <div>
-              <h3 className="text-base font-semibold text-gray-900">4. Product Gallery</h3>
+              <h3 className="text-base font-semibold text-gray-900">3. Product Gallery</h3>
               <p className="text-xs text-gray-500">
                 Select and stage gallery images for upload. Files will be uploaded automatically
                 upon product creation.
@@ -474,7 +465,7 @@ export default function CreateProductPage() {
           />
         </section>
 
-        {/* 5. Specifications */}
+        {/* 4. Specifications */}
         <div id="product-specifications" className="scroll-mt-24">
           <ProductSpecificationsEditor
             value={specifications}
@@ -483,14 +474,14 @@ export default function CreateProductPage() {
           />
         </div>
 
-        {/* 6. Related Products */}
+        {/* 5. Related Products */}
         <section
           id="product-related"
           className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
         >
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-3 mb-4 gap-2">
             <div>
-              <h3 className="text-base font-semibold text-gray-900">6. Related Products</h3>
+              <h3 className="text-base font-semibold text-gray-900">5. Related Products</h3>
               <p className="text-xs text-gray-500">
                 Select complementary or alternative products to recommend on the storefront.
               </p>
@@ -507,15 +498,24 @@ export default function CreateProductPage() {
           />
         </section>
 
-        {/* 7. Inactive / Supplementary Sections */}
+        {/* 6. Inactive / Supplementary Sections */}
         <section id="product-legacy" className="scroll-mt-24 space-y-6">
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
             <h3 className="text-base font-bold text-slate-900">
-              7. Inactive / Supplementary Sections
+              6. Inactive / Supplementary Sections
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Supplementary media and legacy content preserved in the database.
             </p>
+          </div>
+
+          {/* Product Overview & Diagram */}
+          <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6">
+            <ProductOverviewEditor
+              value={overview}
+              onChange={setOverview}
+              disabled={isSubmitting}
+            />
           </div>
 
           {/* Key Benefits Card */}
@@ -568,6 +568,41 @@ export default function CreateProductPage() {
             </div>
           </div>
         </section>
+
+        {/* Bottom Page Action Bar */}
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#e2e8f0] bg-white px-5 py-4 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="text-xs text-gray-500">
+            Review your product details, gallery, specifications, and supplementary content before
+            creating.
+          </p>
+          <div className="flex items-center gap-3">
+            <Link
+              href={ROUTES.PRODUCTS}
+              className="inline-flex h-11 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900"
+            >
+              Cancel
+            </Link>
+            <Button
+              type="submit"
+              form="product-core-form"
+              disabled={isSubmitting}
+              size="lg"
+              className="gap-2 shadow-sm"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Creating...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="h-4 w-4" aria-hidden="true" />
+                  <span>Create Product</span>
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   );

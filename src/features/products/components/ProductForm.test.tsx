@@ -40,7 +40,6 @@ describe('ProductForm', () => {
     fireEvent.change(screen.getByLabelText(/Product Name/), {
       target: { value: 'Industrial Gearbox' },
     });
-    fireEvent.change(screen.getByLabelText(/^SKU/), { target: { value: 'GBX-100' } });
     fireEvent.change(screen.getByLabelText(/Brand/), { target: { value: 'brand-1' } });
     fireEvent.change(screen.getByLabelText(/Category/), { target: { value: 'category-1' } });
     fireEvent.change(screen.getByLabelText(/Price/), { target: { value: '-1' } });
@@ -54,17 +53,45 @@ describe('ProductForm', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('submits normalized product data when the form is valid', () => {
+  it('submits normalized product data when the form is valid without SKU section', () => {
     const onSubmit = vi.fn();
     render(<ProductForm mode="create" onSubmit={onSubmit} isPending={false} />);
+
+    expect(screen.queryByText('Internal Reference & Inventory')).toBeNull();
+    expect(screen.queryByLabelText(/SKU/i)).toBeNull();
 
     fireEvent.change(screen.getByLabelText(/Product Name/), {
       target: { value: '  Industrial Gearbox  ' },
     });
-    fireEvent.change(screen.getByLabelText(/^SKU/), { target: { value: '  GBX-100  ' } });
     fireEvent.change(screen.getByLabelText(/Brand/), { target: { value: 'brand-1' } });
     fireEvent.change(screen.getByLabelText(/Category/), { target: { value: 'category-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create Product' }));
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    const payload = onSubmit.mock.calls[0][0];
+    expect(payload.sku).toBeUndefined();
+    expect(payload.name).toBe('Industrial Gearbox');
+    expect(payload.brandId).toBe('brand-1');
+    expect(payload.categoryId).toBe('category-1');
+  });
+
+  it('preserves existing SKU when editing a product that already has one', () => {
+    const onSubmit = vi.fn();
+    render(
+      <ProductForm
+        mode="edit"
+        initialData={{
+          name: 'Industrial Gearbox',
+          sku: 'GBX-100',
+          brandId: 'brand-1',
+          categoryId: 'category-1',
+        }}
+        onSubmit={onSubmit}
+        isPending={false}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     expect(onSubmit).toHaveBeenCalledOnce();
     expect(onSubmit).toHaveBeenCalledWith(
@@ -75,22 +102,5 @@ describe('ProductForm', () => {
         categoryId: 'category-1',
       })
     );
-  });
-
-  it('submits valid form without SKU when SKU is omitted without generating temporary SKU', () => {
-    const onSubmit = vi.fn();
-    render(<ProductForm mode="create" onSubmit={onSubmit} isPending={false} />);
-
-    fireEvent.change(screen.getByLabelText(/Product Name/), {
-      target: { value: 'Industrial Gearbox' },
-    });
-    fireEvent.change(screen.getByLabelText(/Brand/), { target: { value: 'brand-1' } });
-    fireEvent.change(screen.getByLabelText(/Category/), { target: { value: 'category-1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create Product' }));
-
-    expect(onSubmit).toHaveBeenCalledOnce();
-    const payload = onSubmit.mock.calls[0][0];
-    expect(payload.sku).toBeUndefined();
-    expect(payload.name).toBe('Industrial Gearbox');
   });
 });

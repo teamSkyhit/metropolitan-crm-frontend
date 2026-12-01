@@ -3,11 +3,12 @@
 import React, { useState } from 'react';
 import { PageHeader } from '@/components/ui/page-header';
 import Link from 'next/link';
-import { ArrowLeft, Eye } from 'lucide-react';
+import { ArrowLeft, Eye, Save } from 'lucide-react';
 import { ROUTES } from '@/lib/constants/routes';
 import {
   useProduct,
   useUpdateProduct,
+  useUpdateProductSpecifications,
   useDeleteProduct,
   useAddProductKeyBenefit,
   useUpdateProductKeyBenefit,
@@ -30,6 +31,7 @@ import {
 import { ProductForm } from '@/features/products/components/ProductForm';
 import { ProductSpecificationsEditor } from '@/features/products/components/ProductSpecificationsEditor';
 import { ProductKeyBenefitsEditor } from '@/features/products/components/ProductKeyBenefitsEditor';
+import { ProductOverviewEditor } from '@/features/products/components/ProductOverviewEditor';
 import { RelatedProductsSelector } from '@/features/products/components/RelatedProductsSelector';
 import { ProductGalleryManager } from '@/features/products/components/ProductGalleryManager';
 import { ProductImageManager } from '@/features/products/components/ProductImageManager';
@@ -45,6 +47,7 @@ export function ProductEditClient({ id }: { id: string }) {
 
   const { data, isLoading, isError } = useProduct(id);
   const updateProduct = useUpdateProduct(id);
+  const updateSpecs = useUpdateProductSpecifications(id);
   const deleteProduct = useDeleteProduct(id);
 
   // Subresource hooks
@@ -71,6 +74,12 @@ export function ProductEditClient({ id }: { id: string }) {
   const deleteDoc = useDeleteProductDocument(id);
 
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
+  const [overviewDraft, setOverviewDraft] = useState<string | null | undefined>(undefined);
+  const [specsDraft, setSpecsDraft] = useState<
+    import('@/features/products/types').ProductSpecification[] | undefined
+  >(undefined);
+  const [specsError, setSpecsError] = useState<string | null>(null);
+  const [isSavingAll, setIsSavingAll] = useState(false);
 
   if (!id || isLoading) {
     return (
@@ -99,43 +108,74 @@ export function ProductEditClient({ id }: { id: string }) {
   }
 
   const product = data.data;
+  const currentOverview = overviewDraft !== undefined ? overviewDraft : (product.overview ?? null);
+  const currentSpecs = specsDraft !== undefined ? specsDraft : product.specifications || [];
 
-  const handleUpdate = (
+  const handleUpdate = async (
     payload: Partial<import('@/features/products/types').CreateProductRequest>
   ) => {
-    updateProduct.mutate(payload, {
-      onSuccess: () => {
-        toast.success('Product updated successfully.');
-      },
-      onError: (err: unknown) => {
-        const errorObj = err as {
-          response?: {
-            data?: {
-              error?: {
-                message?: string;
-                details?: Array<{ field?: string; message?: string }>;
-              };
+    const cleanSpecs = currentSpecs
+      .filter((spec) => spec.key.trim() || spec.value.trim() || spec.unit?.trim())
+      .map((spec) => ({
+        key: spec.key.trim(),
+        value: spec.value.trim(),
+        unit: spec.unit?.trim() || '',
+      }));
+
+    const incompleteSpec = cleanSpecs.some((spec) => !spec.key || !spec.value);
+    const specKeys = cleanSpecs.map((spec) => spec.key.toLowerCase());
+    const hasDuplicateSpec = new Set(specKeys).size !== specKeys.length;
+
+    if (incompleteSpec || hasDuplicateSpec) {
+      const msg = incompleteSpec
+        ? 'Both Key and Value are required for all specifications.'
+        : 'Each specification key must be unique. Remove or rename duplicate rows.';
+      setSpecsError(msg);
+      toast.error(msg);
+      document.getElementById('product-specifications')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      return;
+    }
+
+    setSpecsError(null);
+    setIsSavingAll(true);
+
+    try {
+      await updateProduct.mutateAsync({ ...payload, overview: currentOverview });
+      if (specsDraft !== undefined) {
+        await updateSpecs.mutateAsync({ specifications: cleanSpecs });
+        setSpecsDraft(undefined);
+      }
+      setOverviewDraft(undefined);
+      toast.success('Product updated successfully.');
+    } catch (err: unknown) {
+      const errorObj = err as {
+        response?: {
+          data?: {
+            error?: {
               message?: string;
+              details?: Array<{ field?: string; message?: string }>;
             };
+            message?: string;
           };
         };
-        const errorData = errorObj?.response?.data?.error;
-        let msg =
-          errorData?.message || errorObj?.response?.data?.message || 'Failed to update product.';
-        if (
-          errorData?.details &&
-          Array.isArray(errorData.details) &&
-          errorData.details.length > 0
-        ) {
-          const detailStr = errorData.details
-            .map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))
-            .filter(Boolean)
-            .join('; ');
-          msg = `${msg}: ${detailStr}`;
-        }
-        toast.error(msg);
-      },
-    });
+      };
+      const errorData = errorObj?.response?.data?.error;
+      let msg =
+        errorData?.message || errorObj?.response?.data?.message || 'Failed to update product.';
+      if (errorData?.details && Array.isArray(errorData.details) && errorData.details.length > 0) {
+        const detailStr = errorData.details
+          .map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))
+          .filter(Boolean)
+          .join('; ');
+        msg = `${msg}: ${detailStr}`;
+      }
+      toast.error(msg);
+    } finally {
+      setIsSavingAll(false);
+    }
   };
 
   const handleDelete = () => {
@@ -192,11 +232,12 @@ export function ProductEditClient({ id }: { id: string }) {
         className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
       >
         {[
-          ['#product-core', '1. Details & Description'],
-          ['#product-gallery', '4. Gallery & Media'],
-          ['#product-specifications', '5. Specifications'],
-          ['#product-related', '6. Related Products'],
-          ['#product-legacy', '7. Inactive / Supplementary'],
+          ['#product-core', '1. Basic Info'],
+          ['#product-brand', '2. Brand'],
+          ['#product-gallery', '3. Gallery & Media'],
+          ['#product-specifications', '4. Specifications'],
+          ['#product-related', '5. Related Products'],
+          ['#product-legacy', '6. Inactive / Supplementary'],
         ].map(([href, label]) => (
           <a
             key={href}
@@ -210,24 +251,26 @@ export function ProductEditClient({ id }: { id: string }) {
 
       {/* Sequential Form Sections Matching Website Flow */}
       <div className="space-y-8">
-        {/* Core Product Form: Basic Info, Description, Brand, SKU, Overview, SEO */}
+        {/* Core Product Form: Basic Info, Brand, SEO */}
         <div id="product-core" className="scroll-mt-24">
           <ProductForm
+            formId="product-core-form"
+            hideSubmitBar
             initialData={product}
             mode="edit"
             onSubmit={handleUpdate}
-            isPending={updateProduct.isPending}
+            isPending={isSavingAll}
           />
         </div>
 
-        {/* ── 4. Product Gallery & Media ── */}
+        {/* ── 3. Product Gallery & Media ── */}
         <section
           id="product-gallery"
           className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6 space-y-6"
         >
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-3 gap-2">
             <div>
-              <h3 className="text-base font-semibold text-gray-900">4. Product Gallery</h3>
+              <h3 className="text-base font-semibold text-gray-900">3. Product Gallery</h3>
               <p className="text-xs text-gray-500">
                 Primary catalog image and additional high-resolution gallery photos.
               </p>
@@ -262,19 +305,27 @@ export function ProductEditClient({ id }: { id: string }) {
           </div>
         </section>
 
-        {/* ── 5. Technical Specifications ── */}
+        {/* ── 4. Technical Specifications ── */}
         <div id="product-specifications" className="scroll-mt-24">
-          <ProductSpecificationsEditor product={product} />
+          <ProductSpecificationsEditor
+            value={currentSpecs}
+            onChange={(next) => {
+              setSpecsDraft(next);
+              setSpecsError(null);
+            }}
+            disabled={isSavingAll}
+            externalError={specsError}
+          />
         </div>
 
-        {/* ── 6. Related Products ── */}
+        {/* ── 5. Related Products ── */}
         <section
           id="product-related"
           className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
         >
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-3 mb-4 gap-2">
             <div>
-              <h3 className="text-base font-semibold text-gray-900">6. Related Products</h3>
+              <h3 className="text-base font-semibold text-gray-900">5. Related Products</h3>
               <p className="text-xs text-gray-500">
                 Select other products from the catalog to recommend on this product&apos;s detail
                 page.
@@ -295,15 +346,24 @@ export function ProductEditClient({ id }: { id: string }) {
           />
         </section>
 
-        {/* ── 7. Inactive / Supplementary Sections ── */}
+        {/* ── 6. Inactive / Supplementary Sections ── */}
         <section id="product-legacy" className="scroll-mt-24 space-y-6">
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
             <h3 className="text-base font-bold text-slate-900">
-              7. Inactive / Supplementary Sections
+              6. Inactive / Supplementary Sections
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Supplementary media and legacy content preserved in the database.
             </p>
+          </div>
+
+          {/* Product Overview & Diagram */}
+          <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6">
+            <ProductOverviewEditor
+              value={currentOverview}
+              onChange={setOverviewDraft}
+              disabled={isSavingAll}
+            />
           </div>
 
           {/* Key Benefits */}
@@ -384,6 +444,23 @@ export function ProductEditClient({ id }: { id: string }) {
             </div>
           </div>
         </section>
+
+        {/* Bottom Page Action Bar */}
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#e2e8f0] bg-white px-5 py-4 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="text-xs text-gray-500">
+            Save all product details, brand, SEO settings, specifications, and overview changes.
+          </p>
+          <Button
+            type="submit"
+            form="product-core-form"
+            disabled={isSavingAll}
+            size="lg"
+            className="gap-2 shadow-sm"
+          >
+            <Save className="h-4 w-4" aria-hidden="true" />
+            {isSavingAll ? 'Saving...' : 'Save Changes'}
+          </Button>
+        </div>
       </div>
 
       <ConfirmDialog
