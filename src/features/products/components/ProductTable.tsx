@@ -84,7 +84,7 @@ export function ProductTable({ products, isLoading }: { products: Product[]; isL
                       </p>
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className="font-mono text-[11px] font-medium text-slate-500">
-                          SKU: {product.sku}
+                          SKU: {product.sku || '—'}
                         </span>
                         {product.hotDeal && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-600 ring-1 ring-inset ring-rose-500/20">

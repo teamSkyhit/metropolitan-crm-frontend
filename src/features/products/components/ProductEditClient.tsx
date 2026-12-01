@@ -3,16 +3,13 @@
 import React, { useState } from 'react';
 import { PageHeader } from '@/components/ui/page-header';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Eye, Save } from 'lucide-react';
 import { ROUTES } from '@/lib/constants/routes';
 import {
   useProduct,
   useUpdateProduct,
+  useUpdateProductSpecifications,
   useDeleteProduct,
-  useAddProductFeature,
-  useUpdateProductFeature,
-  useReorderProductFeatures,
-  useDeleteProductFeature,
   useAddProductKeyBenefit,
   useUpdateProductKeyBenefit,
   useReorderProductKeyBenefits,
@@ -33,8 +30,8 @@ import {
 } from '@/features/products/hooks/useProduct';
 import { ProductForm } from '@/features/products/components/ProductForm';
 import { ProductSpecificationsEditor } from '@/features/products/components/ProductSpecificationsEditor';
-import { ProductFeaturesEditor } from '@/features/products/components/ProductFeaturesEditor';
 import { ProductKeyBenefitsEditor } from '@/features/products/components/ProductKeyBenefitsEditor';
+import { ProductOverviewEditor } from '@/features/products/components/ProductOverviewEditor';
 import { RelatedProductsSelector } from '@/features/products/components/RelatedProductsSelector';
 import { ProductGalleryManager } from '@/features/products/components/ProductGalleryManager';
 import { ProductImageManager } from '@/features/products/components/ProductImageManager';
@@ -50,14 +47,10 @@ export function ProductEditClient({ id }: { id: string }) {
 
   const { data, isLoading, isError } = useProduct(id);
   const updateProduct = useUpdateProduct(id);
+  const updateSpecs = useUpdateProductSpecifications(id);
   const deleteProduct = useDeleteProduct(id);
 
   // Subresource hooks
-  const addFeature = useAddProductFeature(id);
-  const updateFeature = useUpdateProductFeature(id);
-  const reorderFeatures = useReorderProductFeatures(id);
-  const deleteFeature = useDeleteProductFeature(id);
-
   const addKeyBenefit = useAddProductKeyBenefit(id);
   const updateKeyBenefit = useUpdateProductKeyBenefit(id);
   const reorderKeyBenefits = useReorderProductKeyBenefits(id);
@@ -81,6 +74,12 @@ export function ProductEditClient({ id }: { id: string }) {
   const deleteDoc = useDeleteProductDocument(id);
 
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
+  const [overviewDraft, setOverviewDraft] = useState<string | null | undefined>(undefined);
+  const [specsDraft, setSpecsDraft] = useState<
+    import('@/features/products/types').ProductSpecification[] | undefined
+  >(undefined);
+  const [specsError, setSpecsError] = useState<string | null>(null);
+  const [isSavingAll, setIsSavingAll] = useState(false);
 
   if (!id || isLoading) {
     return (
@@ -94,8 +93,12 @@ export function ProductEditClient({ id }: { id: string }) {
   if (isError || !data?.data) {
     return (
       <div className="space-y-6">
-        <Link href={ROUTES.PRODUCTS} className="text-[var(--color-metro-navy)] hover:underline">
-          &larr; Back to Products
+        <Link
+          href={ROUTES.PRODUCTS}
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-metro-navy)] hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Products
         </Link>
         <div className="p-8 text-center text-gray-500 bg-white rounded-lg shadow-sm border border-gray-200">
           Product not found.
@@ -105,43 +108,74 @@ export function ProductEditClient({ id }: { id: string }) {
   }
 
   const product = data.data;
+  const currentOverview = overviewDraft !== undefined ? overviewDraft : (product.overview ?? null);
+  const currentSpecs = specsDraft !== undefined ? specsDraft : product.specifications || [];
 
-  const handleUpdate = (
+  const handleUpdate = async (
     payload: Partial<import('@/features/products/types').CreateProductRequest>
   ) => {
-    updateProduct.mutate(payload, {
-      onSuccess: () => {
-        toast.success('Product updated successfully.');
-      },
-      onError: (err: unknown) => {
-        const errorObj = err as {
-          response?: {
-            data?: {
-              error?: {
-                message?: string;
-                details?: Array<{ field?: string; message?: string }>;
-              };
+    const cleanSpecs = currentSpecs
+      .filter((spec) => spec.key.trim() || spec.value.trim() || spec.unit?.trim())
+      .map((spec) => ({
+        key: spec.key.trim(),
+        value: spec.value.trim(),
+        unit: spec.unit?.trim() || '',
+      }));
+
+    const incompleteSpec = cleanSpecs.some((spec) => !spec.key || !spec.value);
+    const specKeys = cleanSpecs.map((spec) => spec.key.toLowerCase());
+    const hasDuplicateSpec = new Set(specKeys).size !== specKeys.length;
+
+    if (incompleteSpec || hasDuplicateSpec) {
+      const msg = incompleteSpec
+        ? 'Both Key and Value are required for all specifications.'
+        : 'Each specification key must be unique. Remove or rename duplicate rows.';
+      setSpecsError(msg);
+      toast.error(msg);
+      document.getElementById('product-specifications')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      return;
+    }
+
+    setSpecsError(null);
+    setIsSavingAll(true);
+
+    try {
+      await updateProduct.mutateAsync({ ...payload, overview: currentOverview });
+      if (specsDraft !== undefined) {
+        await updateSpecs.mutateAsync({ specifications: cleanSpecs });
+        setSpecsDraft(undefined);
+      }
+      setOverviewDraft(undefined);
+      toast.success('Product updated successfully.');
+    } catch (err: unknown) {
+      const errorObj = err as {
+        response?: {
+          data?: {
+            error?: {
               message?: string;
+              details?: Array<{ field?: string; message?: string }>;
             };
+            message?: string;
           };
         };
-        const errorData = errorObj?.response?.data?.error;
-        let msg =
-          errorData?.message || errorObj?.response?.data?.message || 'Failed to update product.';
-        if (
-          errorData?.details &&
-          Array.isArray(errorData.details) &&
-          errorData.details.length > 0
-        ) {
-          const detailStr = errorData.details
-            .map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))
-            .filter(Boolean)
-            .join('; ');
-          msg = `${msg}: ${detailStr}`;
-        }
-        toast.error(msg);
-      },
-    });
+      };
+      const errorData = errorObj?.response?.data?.error;
+      let msg =
+        errorData?.message || errorObj?.response?.data?.message || 'Failed to update product.';
+      if (errorData?.details && Array.isArray(errorData.details) && errorData.details.length > 0) {
+        const detailStr = errorData.details
+          .map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))
+          .filter(Boolean)
+          .join('; ');
+        msg = `${msg}: ${detailStr}`;
+      }
+      toast.error(msg);
+    } finally {
+      setIsSavingAll(false);
+    }
   };
 
   const handleDelete = () => {
@@ -178,7 +212,10 @@ export function ProductEditClient({ id }: { id: string }) {
           <ArrowLeft className="w-5 h-5" />
         </Link>
         <div className="flex-1">
-          <PageHeader title={product.name} description={`SKU: ${product.sku}`} />
+          <PageHeader
+            title={product.name}
+            description={product.sku ? `SKU: ${product.sku}` : undefined}
+          />
         </div>
         <Button
           variant="outline"
@@ -192,59 +229,140 @@ export function ProductEditClient({ id }: { id: string }) {
 
       <nav
         aria-label="Product editor sections"
-        className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 xl:hidden"
+        className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
       >
         {[
-          ['#product-core', 'Details'],
-          ['#product-specifications', 'Specifications'],
-          ['#product-features', 'Features'],
-          ['#product-benefits', 'Benefits'],
-          ['#product-media', 'Media'],
+          ['#product-core', '1. Basic Info'],
+          ['#product-brand', '2. Brand'],
+          ['#product-gallery', '3. Gallery & Media'],
+          ['#product-specifications', '4. Specifications'],
+          ['#product-related', '5. Related Products'],
+          ['#product-legacy', '6. Inactive / Supplementary'],
         ].map(([href, label]) => (
           <a
             key={href}
             href={href}
-            className="shrink-0 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm"
+            className="shrink-0 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition"
           >
             {label}
           </a>
         ))}
       </nav>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        {/* Left Column: Core Info & Content Sections */}
-        <div className="space-y-6 xl:col-span-2">
-          <div id="product-core" className="scroll-mt-24">
-            <ProductForm
-              initialData={product}
-              mode="edit"
-              onSubmit={handleUpdate}
-              isPending={updateProduct.isPending}
-            />
+      {/* Sequential Form Sections Matching Website Flow */}
+      <div className="space-y-8">
+        {/* Core Product Form: Basic Info, Brand, SEO */}
+        <div id="product-core" className="scroll-mt-24">
+          <ProductForm
+            formId="product-core-form"
+            hideSubmitBar
+            initialData={product}
+            mode="edit"
+            onSubmit={handleUpdate}
+            isPending={isSavingAll}
+          />
+        </div>
+
+        {/* ── 3. Product Gallery & Media ── */}
+        <section
+          id="product-gallery"
+          className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6 space-y-6"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-3 gap-2">
+            <div>
+              <h3 className="text-base font-semibold text-gray-900">3. Product Gallery</h3>
+              <p className="text-xs text-gray-500">
+                Primary catalog image and additional high-resolution gallery photos.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 self-start sm:self-auto rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+              <Eye className="w-3 h-3 text-emerald-600" />
+              Visible on Website
+            </span>
           </div>
 
-          {/* Specifications */}
-          <ProductSpecificationsEditor product={product} />
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-1">
+              <ProductImageManager product={product} />
+            </div>
+            <div className="lg:col-span-2">
+              <ProductGalleryManager
+                gallery={product.gallery || []}
+                onUploadAsync={async (files) => {
+                  await uploadGallery.mutateAsync(files);
+                }}
+                onReorderAsync={async (imageIds) => {
+                  await reorderGallery.mutateAsync(imageIds);
+                }}
+                onSetPrimaryAsync={async (galleryImageId) => {
+                  await setPrimaryGallery.mutateAsync(galleryImageId);
+                }}
+                onDeleteAsync={async (galleryImageId) => {
+                  await deleteGallery.mutateAsync(galleryImageId);
+                }}
+              />
+            </div>
+          </div>
+        </section>
 
-          {/* Features */}
-          <div
-            id="product-features"
-            className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
-          >
-            <ProductFeaturesEditor
-              features={product.features || []}
-              onAddAsync={async (feat) => {
-                await addFeature.mutateAsync(feat);
-              }}
-              onUpdateAsync={async (featureId, feat) => {
-                await updateFeature.mutateAsync({ featureId, payload: feat });
-              }}
-              onReorderAsync={async (ids) => {
-                await reorderFeatures.mutateAsync(ids);
-              }}
-              onDeleteAsync={async (featureId) => {
-                await deleteFeature.mutateAsync(featureId);
-              }}
+        {/* ── 4. Technical Specifications ── */}
+        <div id="product-specifications" className="scroll-mt-24">
+          <ProductSpecificationsEditor
+            value={currentSpecs}
+            onChange={(next) => {
+              setSpecsDraft(next);
+              setSpecsError(null);
+            }}
+            disabled={isSavingAll}
+            externalError={specsError}
+          />
+        </div>
+
+        {/* ── 5. Related Products ── */}
+        <section
+          id="product-related"
+          className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-3 mb-4 gap-2">
+            <div>
+              <h3 className="text-base font-semibold text-gray-900">5. Related Products</h3>
+              <p className="text-xs text-gray-500">
+                Select other products from the catalog to recommend on this product&apos;s detail
+                page.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 self-start sm:self-auto rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+              <Eye className="w-3 h-3 text-emerald-600" />
+              Visible on Website
+            </span>
+          </div>
+          <RelatedProductsSelector
+            currentProductId={product.id}
+            selectedProducts={product.relatedProducts || []}
+            onChange={async (newRelated) => {
+              await setRelatedProducts.mutateAsync(newRelated.map((p) => p.id));
+            }}
+            disabled={setRelatedProducts.isPending}
+          />
+        </section>
+
+        {/* ── 6. Inactive / Supplementary Sections ── */}
+        <section id="product-legacy" className="scroll-mt-24 space-y-6">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
+            <h3 className="text-base font-bold text-slate-900">
+              6. Inactive / Supplementary Sections
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Supplementary media and legacy content preserved in the database.
+            </p>
+          </div>
+
+          {/* Product Overview & Diagram */}
+          <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6">
+            <ProductOverviewEditor
+              value={currentOverview}
+              onChange={setOverviewDraft}
+              disabled={isSavingAll}
             />
           </div>
 
@@ -270,85 +388,78 @@ export function ProductEditClient({ id }: { id: string }) {
             />
           </div>
 
-          {/* Related Products */}
-          <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6">
-            <h4 className="text-sm font-semibold text-gray-900 mb-1">Related Products</h4>
-            <p className="text-xs text-gray-500 mb-4">
-              Select other products from the catalog to recommend on this product&apos;s detail
-              page.
-            </p>
-            <RelatedProductsSelector
-              currentProductId={product.id}
-              selectedProducts={product.relatedProducts || []}
-              onChange={async (newRelated) => {
-                await setRelatedProducts.mutateAsync(newRelated.map((p) => p.id));
-              }}
-              disabled={setRelatedProducts.isPending}
-            />
-          </div>
-        </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Videos */}
+            <div
+              id="product-videos"
+              className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
+            >
+              <h4 className="text-sm font-semibold text-gray-900 mb-1">Product Videos</h4>
+              <p className="text-xs text-gray-500 mb-3">
+                Optional video demonstrations (MP4/WebM).
+              </p>
+              <ProductVideoManager
+                videos={product.videos || []}
+                onUploadAsync={async (files, title) => {
+                  await uploadVideos.mutateAsync({ files, title });
+                }}
+                onUpdateTitleAsync={async (videoId, title) => {
+                  await updateVideo.mutateAsync({ videoId, payload: { title } });
+                }}
+                onReorderAsync={async (videoIds) => {
+                  await reorderVideos.mutateAsync(videoIds);
+                }}
+                onDeleteAsync={async (videoId) => {
+                  await deleteVideo.mutateAsync(videoId);
+                }}
+              />
+            </div>
 
-        {/* Right Column: Media Subresources */}
-        <div id="product-media" className="scroll-mt-24 space-y-6">
-          {/* Primary Product Image */}
-          <ProductImageManager product={product} />
-
-          {/* Gallery */}
-          <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6">
-            <ProductGalleryManager
-              gallery={product.gallery || []}
-              onUploadAsync={async (files) => {
-                await uploadGallery.mutateAsync(files);
-              }}
-              onReorderAsync={async (imageIds) => {
-                await reorderGallery.mutateAsync(imageIds);
-              }}
-              onSetPrimaryAsync={async (galleryImageId) => {
-                await setPrimaryGallery.mutateAsync(galleryImageId);
-              }}
-              onDeleteAsync={async (galleryImageId) => {
-                await deleteGallery.mutateAsync(galleryImageId);
-              }}
-            />
+            {/* Documents */}
+            <div
+              id="product-documents"
+              className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
+            >
+              <h4 className="text-sm font-semibold text-gray-900 mb-1">
+                Technical Documents (PDF)
+              </h4>
+              <p className="text-xs text-gray-500 mb-3">
+                Product brochures, user manuals, and technical spec sheets.
+              </p>
+              <ProductDocumentManager
+                documents={product.documents || []}
+                onUploadAsync={async (files, title) => {
+                  await uploadDocs.mutateAsync({ files, title });
+                }}
+                onUpdateTitleAsync={async (documentId, title) => {
+                  await updateDoc.mutateAsync({ documentId, payload: { title } });
+                }}
+                onReorderAsync={async (documentIds) => {
+                  await reorderDocs.mutateAsync(documentIds);
+                }}
+                onDeleteAsync={async (documentId) => {
+                  await deleteDoc.mutateAsync(documentId);
+                }}
+              />
+            </div>
           </div>
+        </section>
 
-          {/* Videos */}
-          <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6">
-            <ProductVideoManager
-              videos={product.videos || []}
-              onUploadAsync={async (files, title) => {
-                await uploadVideos.mutateAsync({ files, title });
-              }}
-              onUpdateTitleAsync={async (videoId, title) => {
-                await updateVideo.mutateAsync({ videoId, payload: { title } });
-              }}
-              onReorderAsync={async (videoIds) => {
-                await reorderVideos.mutateAsync(videoIds);
-              }}
-              onDeleteAsync={async (videoId) => {
-                await deleteVideo.mutateAsync(videoId);
-              }}
-            />
-          </div>
-
-          {/* Documents */}
-          <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6">
-            <ProductDocumentManager
-              documents={product.documents || []}
-              onUploadAsync={async (files, title) => {
-                await uploadDocs.mutateAsync({ files, title });
-              }}
-              onUpdateTitleAsync={async (documentId, title) => {
-                await updateDoc.mutateAsync({ documentId, payload: { title } });
-              }}
-              onReorderAsync={async (documentIds) => {
-                await reorderDocs.mutateAsync(documentIds);
-              }}
-              onDeleteAsync={async (documentId) => {
-                await deleteDoc.mutateAsync(documentId);
-              }}
-            />
-          </div>
+        {/* Bottom Page Action Bar */}
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#e2e8f0] bg-white px-5 py-4 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <p className="text-xs text-gray-500">
+            Save all product details, brand, SEO settings, specifications, and overview changes.
+          </p>
+          <Button
+            type="submit"
+            form="product-core-form"
+            disabled={isSavingAll}
+            size="lg"
+            className="gap-2 shadow-sm"
+          >
+            <Save className="h-4 w-4" aria-hidden="true" />
+            {isSavingAll ? 'Saving...' : 'Save Changes'}
+          </Button>
         </div>
       </div>
 

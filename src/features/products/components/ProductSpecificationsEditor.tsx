@@ -3,13 +3,14 @@ import { useUpdateProductSpecifications } from '../hooks/useProduct';
 import { Product, ProductSpecification } from '../types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Plus, Ruler, Trash2 } from 'lucide-react';
+import { Loader2, Plus, Ruler, Save, Trash2 } from 'lucide-react';
 
 export interface ProductSpecificationsEditorProps {
   product?: Product;
   value?: ProductSpecification[];
   onChange?: (specs: ProductSpecification[]) => void;
   disabled?: boolean;
+  externalError?: string | null;
 }
 
 export function ProductSpecificationsEditor({
@@ -17,6 +18,7 @@ export function ProductSpecificationsEditor({
   value,
   onChange,
   disabled = false,
+  externalError = null,
 }: ProductSpecificationsEditorProps) {
   const isControlled = typeof onChange === 'function';
   const productId = product?.id || '';
@@ -128,22 +130,52 @@ export function ProductSpecificationsEditor({
             <Ruler className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-[#17263b]">Technical specifications</h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-base font-bold text-[#17263b]">4. Technical Specifications</h3>
+              <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                Optional
+              </span>
+            </div>
             <p className="mt-1 text-xs leading-5 text-gray-500">
-              Add measurable product data such as weight, power, ratio, speed, or dimensions.
+              Add measurable technical specifications (e.g. weight, power, torque, ratio,
+              dimensions). Optional on the public website.
             </p>
           </div>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleAdd}
-          disabled={isSaving || specs.length >= 100}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Add Row
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleAdd}
+            disabled={isSaving || specs.length >= 100}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add Row
+          </Button>
+          {!isControlled && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleSave}
+              disabled={isSaving}
+              className="gap-1.5"
+            >
+              {updateSpecs.isPending ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  Saving...
+                </>
+              ) : (
+                <>
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                  Save Specifications
+                </>
+              )}
+            </Button>
+          )}
+        </div>
       </div>
 
       {successMsg && (
@@ -155,12 +187,12 @@ export function ProductSpecificationsEditor({
         </div>
       )}
 
-      {errorMsg && (
+      {(externalError || errorMsg) && (
         <div
           className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
           role="alert"
         >
-          {errorMsg}
+          {externalError || errorMsg}
         </div>
       )}
 
@@ -236,14 +268,6 @@ export function ProductSpecificationsEditor({
               </Button>
             </div>
           ))}
-        </div>
-      )}
-
-      {!isControlled && (
-        <div className="pt-4 border-t border-gray-200 flex justify-end">
-          <Button onClick={handleSave} disabled={isSaving}>
-            {updateSpecs.isPending ? 'Saving...' : 'Save Specifications'}
-          </Button>
         </div>
       )}
     </section>
