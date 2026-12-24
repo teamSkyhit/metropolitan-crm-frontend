@@ -33,3 +33,8 @@ This project follows a feature-sliced design pattern.
 - `npm run lint` (Strict: 0 warnings allowed)
 - `npm run typecheck`
 - `npm run test` (Vitest)
+
+## Production
+
+Merges to `main` deploy the compiled Next.js standalone bundle to the DigitalOcean droplet.
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for secrets, Nginx, rollback, and branch protection.
