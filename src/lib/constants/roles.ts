@@ -1,4 +1,4 @@
 export const ROLES = {
-  SUPER_ADMIN: 'Super Admin',
-  SALES_MANAGER: 'Sales Manager',
+  SUPER_ADMIN: 'SUPER_ADMIN',
+  CRM_USER: 'CRM_USER',
 } as const;

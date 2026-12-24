@@ -1,0 +1,105 @@
+name: Rollback production
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha:
+        description: Release SHA already present in releases/. Leave empty to use the previous release.
+        required: false
+        type: string
+        default: ''
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Require main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Production rollbacks only from main
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "Refusing to roll back from ${GITHUB_REF}. Production rollbacks only run from main."
+            exit 1
+          fi
+
+  rollback:
+    name: Roll back DigitalOcean production
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DO_SSH_HOST: ${{ secrets.DO_SSH_HOST }}
+      DO_SSH_USER: ${{ secrets.DO_SSH_USER }}
+      DO_SSH_PORT: ${{ secrets.DO_SSH_PORT }}
+      DO_SSH_PRIVATE_KEY: ${{ secrets.DO_SSH_PRIVATE_KEY }}
+      DO_SSH_KNOWN_HOSTS: ${{ secrets.DO_SSH_KNOWN_HOSTS }}
+      DO_DEPLOY_PATH: ${{ secrets.DO_DEPLOY_PATH }}
+      PROD_HEALTH_URL: ${{ secrets.PROD_HEALTH_URL }}
+      TARGET_SHA: ${{ inputs.target_sha }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate required secrets
+        run: |
+          missing=0
+          for name in DO_SSH_HOST DO_SSH_USER DO_SSH_PRIVATE_KEY DO_DEPLOY_PATH; do
+            if [ -z "${!name}" ]; then
+              echo "Missing required secret: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Configure SSH
+        run: |
+          set -euo pipefail
+          port="${DO_SSH_PORT:-22}"
+          echo "DO_SSH_PORT=${port}" >> "$GITHUB_ENV"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DO_SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "${DO_SSH_KNOWN_HOSTS}" ]; then
+            printf '%s\n' "$DO_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "$port" -H "$DO_SSH_HOST" >> ~/.ssh/known_hosts
+          fi
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Roll back over SSH
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/deploy_key \
+            -p "$DO_SSH_PORT" \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o BatchMode=yes \
+            "${DO_SSH_USER}@${DO_SSH_HOST}" \
+            "DEPLOY_PATH=$(printf '%q' "$DO_DEPLOY_PATH") TARGET_SHA=$(printf '%q' "$TARGET_SHA") bash -s" \
+            < scripts/rollback-release.sh
+
+      - name: Public health check
+        if: env.PROD_HEALTH_URL != ''
+        run: |
+          set -euo pipefail
+          url="$PROD_HEALTH_URL"
+          echo "Checking $url"
+          for attempt in $(seq 1 12); do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$url" || true)"
+            case "$code" in
+              2*|3*)
+                echo "Public health check passed on attempt $attempt (HTTP $code)"
+                exit 0
+                ;;
+            esac
+            echo "Public health check attempt $attempt/12 failed (HTTP ${code:-none}); retrying in 3s"
+            sleep 3
+          done
+          echo "Public health check failed for $url"
+          exit 1
