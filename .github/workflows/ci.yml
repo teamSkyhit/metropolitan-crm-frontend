@@ -40,3 +40,14 @@ jobs:
 
       - name: Build
         run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          NEXT_PUBLIC_API_URL: /api/v1
+          BACKEND_INTERNAL_URL: http://127.0.0.1:8401
+
+      - name: Verify standalone output
+        run: |
+          test -f .next/standalone/server.js
+          test -d .next/standalone/.next
+          test -d .next/standalone/node_modules/next
+          test -d .next/static
