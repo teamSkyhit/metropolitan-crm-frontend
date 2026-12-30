@@ -61,6 +61,7 @@ describe('Product CMS Order & Content Structure Alignment', () => {
     // Section 1: Basic Product Information
     expect(screen.getByText('1. Basic Product Information')).toBeDefined();
     expect(screen.getByLabelText(/Product Name/)).toBeDefined();
+    expect(screen.getByLabelText(/SKU \(Optional\)/)).toBeDefined();
     expect(screen.getByLabelText(/Category/)).toBeDefined();
 
     // Product Description section is removed from CRM
@@ -69,13 +70,12 @@ describe('Product CMS Order & Content Structure Alignment', () => {
       screen.queryByPlaceholderText(/Detailed description with markdown formatting/i)
     ).toBeNull();
 
-    // Section 2: Brand
+    // Section 2: Brand (optional)
     expect(screen.getByText('2. Brand')).toBeDefined();
-    expect(screen.getByLabelText(/Brand \*/)).toBeDefined();
+    expect(screen.getByLabelText(/Brand \(Optional\)/)).toBeDefined();
 
-    // Internal Reference & Inventory (SKU) section is removed from CRM
+    // Internal Reference & Inventory banner remains removed from CRM
     expect(screen.queryByText('Internal Reference & Inventory')).toBeNull();
-    expect(screen.queryByLabelText(/SKU \(Internal Reference\)/i)).toBeNull();
 
     // Product Overview was moved out of core ProductForm into Supplementary sections
     expect(screen.queryByText('Product Overview (Optional)')).toBeNull();

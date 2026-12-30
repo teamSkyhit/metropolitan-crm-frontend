@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { useBrands } from '../hooks/useBrands';
 import { BrandFilters } from './BrandFilters';
+import { isFallbackUnbrandedBrand } from '@/features/products/utils/product-fallbacks';
 import { Edit2, Image as ImageIcon, AlertCircle, RefreshCcw, LoaderCircle } from 'lucide-react';
 import {
   Table,
@@ -132,12 +133,19 @@ export function BrandTable() {
                         )}
                       </div>
                       <div>
-                        <Link
-                          href={`/brands/${brand.id}`}
-                          className="font-bold text-slate-900 transition hover:text-[var(--color-metro-navy)]"
-                        >
-                          {brand.name}
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/brands/${brand.id}`}
+                            className="font-bold text-slate-900 transition hover:text-[var(--color-metro-navy)]"
+                          >
+                            {brand.name}
+                          </Link>
+                          {isFallbackUnbrandedBrand(brand) && (
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                              System Fallback (Hidden on Website)
+                            </span>
+                          )}
+                        </div>
                         {brand.description && (
                           <p className="max-w-xs truncate text-xs text-slate-400">
                             {brand.description}

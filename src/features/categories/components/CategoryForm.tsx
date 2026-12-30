@@ -3,8 +3,14 @@
 
 import React, { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { useCreateCategory, useUpdateCategory, useCategories } from '../hooks/useCategories';
-import { categoriesService } from '../categories.service';
+import {
+  useCreateCategory,
+  useUpdateCategory,
+  useCategories,
+  useUploadCategoryBanner,
+  useDeleteCategoryBanner,
+  useDeleteCategoryImage,
+} from '../hooks/useCategories';
 import { Category, CreateCategoryRequest } from '../types';
 import {
   Upload,
@@ -32,17 +38,12 @@ interface CategoryFormProps {
 export function CategoryForm({ initialData }: CategoryFormProps) {
   const router = useRouter();
 
-  // Banner image states
+  // Banner image states (also used automatically as default category card image)
   const bannerInputRef = useRef<HTMLInputElement>(null);
   const [selectedBannerFile, setSelectedBannerFile] = useState<File | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string | null>(null);
+  const [removeExistingBanner, setRemoveExistingBanner] = useState(false);
   const [isBannerMediaOpen, setIsBannerMediaOpen] = useState(false);
-
-  // Thumbnail image states
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
-  const [isImageMediaOpen, setIsImageMediaOpen] = useState(false);
 
   const { data: categoriesResponse } = useCategories({ limit: 100 });
   const parentCategories = categoriesResponse?.data?.filter((c) => c.id !== initialData?.id) || [];
@@ -61,8 +62,16 @@ export function CategoryForm({ initialData }: CategoryFormProps) {
 
   const createMutation = useCreateCategory();
   const updateMutation = useUpdateCategory();
+  const uploadBannerMutation = useUploadCategoryBanner();
+  const deleteBannerMutation = useDeleteCategoryBanner();
+  const deleteImageMutation = useDeleteCategoryImage();
 
-  const isPending = createMutation.isPending || updateMutation.isPending;
+  const isPending =
+    createMutation.isPending ||
+    updateMutation.isPending ||
+    uploadBannerMutation.isPending ||
+    deleteBannerMutation.isPending ||
+    deleteImageMutation.isPending;
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
@@ -108,6 +117,7 @@ export function CategoryForm({ initialData }: CategoryFormProps) {
 
     setSelectedBannerFile(file);
     setBannerPreview(URL.createObjectURL(file));
+    setRemoveExistingBanner(false);
   };
 
   const clearBanner = () => {
@@ -116,33 +126,8 @@ export function CategoryForm({ initialData }: CategoryFormProps) {
       URL.revokeObjectURL(bannerPreview);
       setBannerPreview(null);
     }
+    setRemoveExistingBanner(true);
     if (bannerInputRef.current) bannerInputRef.current.value = '';
-  };
-
-  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('Thumbnail file exceeds 5MB limit.');
-      return;
-    }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      toast.error('Invalid file type. Only JPEG, PNG, and WebP are allowed.');
-      return;
-    }
-
-    setSelectedImageFile(file);
-    setImagePreview(URL.createObjectURL(file));
-  };
-
-  const clearImage = () => {
-    setSelectedImageFile(null);
-    if (imagePreview) {
-      URL.revokeObjectURL(imagePreview);
-      setImagePreview(null);
-    }
-    if (imageInputRef.current) imageInputRef.current.value = '';
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -165,23 +150,30 @@ export function CategoryForm({ initialData }: CategoryFormProps) {
         categoryId = created.id;
       }
 
-      // Upload banner if selected
+      // Upload or remove banner if changed
       if (categoryId && selectedBannerFile) {
         try {
-          await categoriesService.uploadBanner(categoryId, selectedBannerFile);
+          await uploadBannerMutation.mutateAsync({ id: categoryId, image: selectedBannerFile });
+          if (initialData?.imageUrl) {
+            await deleteImageMutation.mutateAsync(categoryId).catch(() => {});
+          }
         } catch (imgErr) {
           console.error('Failed to upload category banner:', imgErr);
-          toast.error('Category saved, but banner upload failed.');
+          toast.error('Category saved, but banner upload failed. Please try again.');
+          return;
         }
-      }
-
-      // Upload thumbnail image if selected
-      if (categoryId && selectedImageFile) {
+      } else if (categoryId && removeExistingBanner) {
         try {
-          await categoriesService.uploadImage(categoryId, selectedImageFile);
+          if (initialData?.bannerUrl) {
+            await deleteBannerMutation.mutateAsync(categoryId);
+          }
+          if (initialData?.imageUrl) {
+            await deleteImageMutation.mutateAsync(categoryId).catch(() => {});
+          }
         } catch (imgErr) {
-          console.error('Failed to upload category image:', imgErr);
-          toast.error('Category saved, but thumbnail upload failed.');
+          console.error('Failed to remove category banner:', imgErr);
+          toast.error('Category saved, but removing the banner failed.');
+          return;
         }
       }
 
@@ -199,8 +191,10 @@ export function CategoryForm({ initialData }: CategoryFormProps) {
   };
 
   const selectedParentCategory = parentCategories.find((c) => c.id === formData.parentId);
-  const activeThumbnailUrl = imagePreview || initialData?.imageUrl;
-  const activeBannerUrl = bannerPreview || initialData?.bannerUrl;
+  const activeBannerUrl =
+    bannerPreview || (!removeExistingBanner ? initialData?.bannerUrl : null) || null;
+  const activePreviewImageUrl =
+    activeBannerUrl || (!removeExistingBanner ? initialData?.imageUrl : null) || null;
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
@@ -383,105 +377,17 @@ export function CategoryForm({ initialData }: CategoryFormProps) {
             </div>
 
             <div className="space-y-6 p-6">
-              {/* Thumbnail section */}
+              {/* Banner section (also used automatically as default card/thumbnail image) */}
               <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                      Category Thumbnail / Card Image
-                    </span>
-                    <p className="text-xs text-slate-500">
-                      Card header & listing thumbnail (Max 5MB).{' '}
-                      <span className="font-semibold text-slate-700">Recommended size:</span> 600 ×
-                      400 px (3:2 Landscape ratio). WebP or JPG, sharp thumbnail photo.
-                    </p>
-                  </div>
-                  {activeThumbnailUrl && (
-                    <button
-                      type="button"
-                      onClick={clearImage}
-                      className="text-xs font-semibold text-red-600 hover:text-red-700"
-                    >
-                      Remove
-                    </button>
-                  )}
-                </div>
-
-                <input
-                  type="file"
-                  ref={imageInputRef}
-                  onChange={handleImageSelect}
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                />
-
-                <div className="flex flex-col items-start gap-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4 sm:flex-row sm:items-center">
-                  {activeThumbnailUrl ? (
-                    <div className="relative aspect-square w-28 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-                      <img
-                        src={activeThumbnailUrl}
-                        alt="Thumbnail preview"
-                        className="h-full w-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={clearImage}
-                        className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white shadow-sm transition hover:bg-red-700"
-                        title="Remove image"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div
-                      onClick={() => imageInputRef.current?.click()}
-                      className="flex aspect-square w-28 shrink-0 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-white text-slate-400 transition hover:border-[var(--color-metro-navy)] hover:text-[var(--color-metro-navy)]"
-                    >
-                      <ImageIcon className="mb-1 h-6 w-6" />
-                      <span className="text-[11px] font-semibold">Upload</span>
-                    </div>
-                  )}
-
-                  <div className="flex flex-1 flex-col gap-2">
-                    <p className="text-xs leading-relaxed text-slate-600">
-                      Display across category grids, homepage featured collections, and navigation
-                      flyouts.
-                    </p>
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => imageInputRef.current?.click()}
-                        disabled={isPending}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-98"
-                      >
-                        <Upload className="h-3.5 w-3.5 text-slate-500" />
-                        {activeThumbnailUrl ? 'Replace Image' : 'Select Local File'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsImageMediaOpen(true)}
-                        disabled={isPending}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-98"
-                      >
-                        <FileImage className="h-3.5 w-3.5 text-blue-600" />
-                        Media Library
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Banner section */}
-              <div className="border-t border-slate-100 pt-5">
                 <div className="mb-2 flex items-center justify-between">
                   <div>
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
                       Category Banner Image
                     </span>
                     <p className="text-xs text-slate-500">
-                      Top category hero banner (Max 5MB).{' '}
-                      <span className="font-semibold text-slate-700">Recommended size:</span> 1920 ×
-                      450 px (~4:1 / 5:1 Ultra-wide ratio). WebP or JPG, subdued industrial
+                      Used on the Category hero banner and automatically as the card image (Max
+                      5MB). <span className="font-semibold text-slate-700">Recommended size:</span>{' '}
+                      1920 × 450 px (~4:1 / 5:1 Ultra-wide ratio). WebP or JPG, subdued industrial
                       background.
                     </p>
                   </div>
@@ -657,16 +563,16 @@ export function CategoryForm({ initialData }: CategoryFormProps) {
 
             <div className="group overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs transition hover:shadow-md">
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
-                {activeThumbnailUrl ? (
+                {activePreviewImageUrl ? (
                   <img
-                    src={activeThumbnailUrl}
+                    src={activePreviewImageUrl}
                     alt={formData.name || 'Preview'}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (
                   <div className="flex h-full w-full flex-col items-center justify-center text-slate-300">
                     <ImageIcon className="h-8 w-8" />
-                    <span className="mt-1 text-[11px]">No Thumbnail</span>
+                    <span className="mt-1 text-[11px]">No Banner Image</span>
                   </div>
                 )}
                 <div className="absolute right-2 top-2">
@@ -709,21 +615,6 @@ export function CategoryForm({ initialData }: CategoryFormProps) {
       </div>
 
       <MediaSelectorModal
-        isOpen={isImageMediaOpen}
-        onClose={() => setIsImageMediaOpen(false)}
-        onSelect={async (media) => {
-          setIsImageMediaOpen(false);
-          try {
-            const file = await urlToFile(media);
-            setSelectedImageFile(file);
-            setImagePreview(URL.createObjectURL(file));
-          } catch {
-            toast.error('Failed to load selected media image.');
-          }
-        }}
-      />
-
-      <MediaSelectorModal
         isOpen={isBannerMediaOpen}
         onClose={() => setIsBannerMediaOpen(false)}
         onSelect={async (media) => {
@@ -732,6 +623,7 @@ export function CategoryForm({ initialData }: CategoryFormProps) {
             const file = await urlToFile(media);
             setSelectedBannerFile(file);
             setBannerPreview(URL.createObjectURL(file));
+            setRemoveExistingBanner(false);
           } catch {
             toast.error('Failed to load selected media banner.');
           }

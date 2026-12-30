@@ -9,6 +9,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ProductSeoSettings } from './ProductSeoSettings';
 import { AlertCircle, CheckCircle2, Package, Save, Eye } from 'lucide-react';
+import {
+  generateInternalSku,
+  getDisplaySku,
+  isFallbackUnbrandedBrand,
+  isInternalPlaceholderSku,
+} from '../utils/product-fallbacks';
 
 type FormErrors = Partial<Record<keyof CreateProductRequest, string>>;
 
@@ -48,8 +54,8 @@ export function ProductForm({
   const [hasSubmitted, setHasSubmitted] = useState(false);
   const [formData, setFormData] = useState<Partial<CreateProductRequest>>({
     name: initialData?.name || '',
-    sku: initialData?.sku || '',
-    brandId: initialData?.brandId || '',
+    sku: getDisplaySku(initialData?.sku) || '',
+    brandId: isFallbackUnbrandedBrand(initialData?.brand) ? '' : initialData?.brandId || '',
     categoryId: initialData?.categoryId || '',
     series: initialData?.series || '',
     shortDescription: initialData?.shortDescription || '',
@@ -72,7 +78,10 @@ export function ProductForm({
   const brands = brandsData?.data || [];
   const categories = categoriesData?.data || [];
 
-  const selectedBrand = brands.find((b) => b.id === formData.brandId) || initialData?.brand;
+  const visibleBrands = brands.filter((b) => !isFallbackUnbrandedBrand(b));
+  const rawMatchedBrand = brands.find((b) => b.id === formData.brandId) || initialData?.brand;
+  const effectiveBrandId = isFallbackUnbrandedBrand(rawMatchedBrand) ? '' : formData.brandId || '';
+  const selectedBrand = isFallbackUnbrandedBrand(rawMatchedBrand) ? undefined : rawMatchedBrand;
   const selectedCategory =
     categories.find((c) => c.id === formData.categoryId) || initialData?.category;
 
@@ -103,7 +112,15 @@ export function ProductForm({
     else if (name.length < 2) nextErrors.name = 'Product name must be at least 2 characters.';
     else if (name.length > 200) nextErrors.name = 'Product name cannot exceed 200 characters.';
 
-    if (!data.brandId) nextErrors.brandId = 'Select a brand.';
+    const sku = data.sku?.trim() || '';
+    if (sku) {
+      if (sku.length > 100) nextErrors.sku = 'SKU cannot exceed 100 characters.';
+      else if (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(sku)) {
+        nextErrors.sku =
+          'SKU can only contain letters, numbers, dots, dashes, underscores, and slashes.';
+      }
+    }
+
     if (!data.categoryId) nextErrors.categoryId = 'Select a category.';
     if (data.price != null && (!Number.isFinite(data.price) || data.price < 0)) {
       nextErrors.price = 'Enter a valid price of 0 or more.';
@@ -146,12 +163,25 @@ export function ProductForm({
     }
     payload.priceVisibility = payload.price ? Boolean(formData.priceVisibility) : false;
 
-    // SKU is optional: preserve user-provided SKU if present, otherwise omit it (no fake temporary SKUs)
+    // SKU is optional: preserve user-provided SKU if present; otherwise generate an internal SKU when creating or clearing an existing real SKU
     const trimmedSku = (payload.sku || '').trim();
     if (trimmedSku) {
       payload.sku = trimmedSku;
+    } else if (
+      mode === 'create' ||
+      (initialData?.sku && !isInternalPlaceholderSku(initialData.sku))
+    ) {
+      payload.sku = generateInternalSku();
     } else {
       delete payload.sku;
+    }
+
+    const trimmedBrandId = (payload.brandId || '').trim();
+    if (trimmedBrandId) {
+      const matchedBrand = brands.find((b) => b.id === trimmedBrandId) || initialData?.brand;
+      payload.brandId = isFallbackUnbrandedBrand(matchedBrand) ? '' : trimmedBrandId;
+    } else {
+      payload.brandId = '';
     }
     if (payload.name) payload.name = payload.name.trim();
 
@@ -215,7 +245,7 @@ export function ProductForm({
         </div>
         <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-blue-100 bg-blue-50/80 px-3 py-1.5 text-xs font-semibold text-[var(--color-metro-navy)]">
           <CheckCircle2 className="h-3.5 w-3.5 text-[var(--color-metro-navy)]" aria-hidden="true" />
-          3 required fields
+          2 required fields
         </span>
       </div>
 
@@ -290,6 +320,40 @@ export function ProductForm({
               )}
             </div>
 
+            {/* SKU (Optional) */}
+            <div className="space-y-2">
+              <label htmlFor="sku" className="block text-sm font-medium text-gray-700">
+                SKU (Optional)
+              </label>
+              <Input
+                id="sku"
+                name="sku"
+                maxLength={100}
+                value={formData.sku || ''}
+                onChange={handleChange}
+                disabled={isPending || readOnly}
+                placeholder="e.g. BON-HDO-100 (optional)"
+                aria-invalid={!!errors.sku}
+                aria-describedby={errors.sku ? 'sku-error' : 'sku-help'}
+                className={fieldClass('sku')}
+              />
+              <p id="sku-help" className="text-xs text-gray-500">
+                Letters, numbers, dots, dashes, underscores and slashes only. Leave blank if none.
+              </p>
+              {errors.sku && (
+                <p
+                  id="sku-error"
+                  className="flex items-center gap-1.5 text-xs font-medium text-red-600"
+                  role="alert"
+                >
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {errors.sku}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {/* Category with Banner Preview */}
             <div className="space-y-2">
               <label htmlFor="categoryId" className="block text-sm font-medium text-gray-700">
@@ -316,13 +380,13 @@ export function ProductForm({
                     </option>
                   ))}
                 </select>
-                {(selectedCategory?.imageUrl || selectedCategory?.bannerUrl) && (
+                {(selectedCategory?.bannerUrl || selectedCategory?.imageUrl) && (
                   <div
                     className="w-10 h-10 rounded border border-gray-200 bg-gray-50 flex items-center justify-center overflow-hidden flex-shrink-0"
                     title="Selected Category Image"
                   >
                     <img
-                      src={selectedCategory?.imageUrl || selectedCategory?.bannerUrl || ''}
+                      src={selectedCategory?.bannerUrl || selectedCategory?.imageUrl || ''}
                       alt="Category"
                       className="w-full h-full object-cover"
                     />
@@ -530,22 +594,23 @@ export function ProductForm({
 
           <div className="space-y-2 max-w-xl">
             <label htmlFor="brandId" className="block text-sm font-medium text-gray-700">
-              Brand *
+              Brand (Optional)
             </label>
             <div className="flex items-center gap-3">
               <select
                 id="brandId"
                 name="brandId"
-                required
-                value={formData.brandId || ''}
+                value={effectiveBrandId}
                 onChange={handleChange}
                 disabled={isPending || readOnly || isLoadingBrands}
                 aria-invalid={!!errors.brandId}
                 aria-describedby={errors.brandId ? 'brandId-error' : undefined}
                 className={`block h-11 w-full rounded-xl border border-[#dce3ec] bg-white px-3.5 text-sm text-[#1e2d41] outline-none transition hover:border-[#c4cfdd] focus:border-[var(--color-metro-navy)] focus:ring-4 focus:ring-[#102f57]/10 ${fieldClass('brandId')}`}
               >
-                <option value="">{isLoadingBrands ? 'Loading brands…' : 'Select a brand'}</option>
-                {brands.map((b) => (
+                <option value="">
+                  {isLoadingBrands ? 'Loading brands…' : 'No brand (optional)'}
+                </option>
+                {visibleBrands.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
                   </option>
@@ -597,16 +662,14 @@ export function ProductForm({
                 ? `${errorCount} field ${errorCount === 1 ? 'needs' : 'need'} attention`
                 : 'Your changes are checked before saving.'}
             </p>
-            {(brands.length === 0 || categories.length === 0) &&
-              !isLoadingBrands &&
-              !isLoadingCategories && (
-                <p className="text-xs font-medium text-amber-700" role="status">
-                  Add at least one brand and category before saving a product.
-                </p>
-              )}
+            {categories.length === 0 && !isLoadingCategories && (
+              <p className="text-xs font-medium text-amber-700" role="status">
+                Add at least one category before saving a product.
+              </p>
+            )}
             <Button
               type="submit"
-              disabled={isPending || brands.length === 0 || categories.length === 0}
+              disabled={isPending || categories.length === 0}
               size="lg"
               className="gap-2 shadow-sm"
             >

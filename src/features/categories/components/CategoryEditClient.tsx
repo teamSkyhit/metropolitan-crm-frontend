@@ -4,7 +4,6 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { CategoryForm } from '@/features/categories/components/CategoryForm';
-import { CategoryImageManager } from '@/features/categories/components/CategoryImageManager';
 import { useCategory } from '@/features/categories/hooks/useCategories';
 import { PageHeader } from '@/components/ui/page-header';
 
@@ -49,7 +48,6 @@ export function CategoryEditClient({ id }: { id: string }) {
 
       <div className="space-y-6">
         <CategoryForm initialData={category} />
-        <CategoryImageManager category={category} />
       </div>
     </div>
   );

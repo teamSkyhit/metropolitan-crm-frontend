@@ -6,6 +6,7 @@ import { ArrowLeft, CheckCircle2, AlertCircle, Loader2, Save, Eye } from 'lucide
 import { Button } from '@/components/ui/button';
 import { ROUTES } from '@/lib/constants/routes';
 import { ProductForm } from '@/features/products/components/ProductForm';
+import { ProductImageManager } from '@/features/products/components/ProductImageManager';
 import { ProductGalleryManager } from '@/features/products/components/ProductGalleryManager';
 import { ProductVideoManager } from '@/features/products/components/ProductVideoManager';
 import { ProductDocumentManager } from '@/features/products/components/ProductDocumentManager';
@@ -22,6 +23,10 @@ import {
 } from '@/features/products/types';
 import { useCreateProduct } from '@/features/products/hooks/useProduct';
 import { productsService } from '@/features/products/products.service';
+import {
+  generateInternalSku,
+  resolveEffectiveBrandId,
+} from '@/features/products/utils/product-fallbacks';
 import { useRouter } from 'next/navigation';
 function getErrorMessage(err: unknown, defaultMsg: string): string {
   const errorObj = err as {
@@ -57,6 +62,7 @@ export default function CreateProductPage() {
   const [benefits, setBenefits] = useState<ProductKeyBenefit[]>([]);
   const [overview, setOverview] = useState<string | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<RelatedProductSummary[]>([]);
+  const [localPrimaryImageFile, setLocalPrimaryImageFile] = useState<File | null>(null);
   const [localGalleryFiles, setLocalGalleryFiles] = useState<File[]>([]);
   const [localVideos, setLocalVideos] = useState<{ file: File; title: string }[]>([]);
   const [localDocuments, setLocalDocuments] = useState<{ file: File; title: string }[]>([]);
@@ -102,11 +108,16 @@ export default function CreateProductPage() {
 
     let newProductId: string | undefined;
     const subresourceErrors: string[] = [];
+    let resolvedBrandId = coreData.brandId || '';
+    const resolvedSku = coreData.sku?.trim() || generateInternalSku();
 
     // STEP 1: Create Core Product Record
     try {
+      resolvedBrandId = await resolveEffectiveBrandId(coreData.brandId);
       const res = await createProduct.mutateAsync({
         ...(coreData as CreateProductRequest),
+        sku: resolvedSku,
+        brandId: resolvedBrandId,
         overview: overview ?? coreData.overview ?? null,
       });
       newProductId = res.data.id;
@@ -130,8 +141,8 @@ export default function CreateProductPage() {
         try {
           const baseCoreData: CreateProductRequest = {
             name: coreData.name!,
-            sku: coreData.sku,
-            brandId: coreData.brandId!,
+            sku: resolvedSku,
+            brandId: resolvedBrandId,
             categoryId: coreData.categoryId!,
             description: coreData.description ?? null,
             price: coreData.price ?? null,
@@ -250,6 +261,22 @@ export default function CreateProductPage() {
         await productsService.uploadProductGallery(newProductId, localGalleryFiles);
       } catch (err: unknown) {
         subresourceErrors.push(`Gallery: ${getErrorMessage(err, 'Failed to upload images')}`);
+      }
+    }
+
+    // STEP 6b: Upload Separate Primary Product Image (runs after gallery so gallery[0] never overwrites it)
+    if (localPrimaryImageFile) {
+      setOrchestrationStatus({
+        step: 'Uploading primary product image...',
+        subresourceErrors,
+        createdProductId: newProductId,
+      });
+      try {
+        await productsService.updateProductImage(newProductId, localPrimaryImageFile);
+      } catch (err: unknown) {
+        subresourceErrors.push(
+          `Primary Image: ${getErrorMessage(err, 'Failed to upload primary image')}`
+        );
       }
     }
 
@@ -448,8 +475,7 @@ export default function CreateProductPage() {
             <div>
               <h3 className="text-base font-semibold text-gray-900">3. Product Gallery</h3>
               <p className="text-xs text-gray-500">
-                Select and stage gallery images for upload. Files will be uploaded automatically
-                upon product creation.
+                Separate primary hero/card image and additional gallery photos uploaded on creation.
               </p>
             </div>
             <span className="inline-flex items-center gap-1 self-start sm:self-auto rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
@@ -457,12 +483,23 @@ export default function CreateProductPage() {
               Visible on Website
             </span>
           </div>
-          <ProductGalleryManager
-            gallery={[]}
-            localFiles={localGalleryFiles}
-            onLocalFilesChange={setLocalGalleryFiles}
-            disabled={isSubmitting}
-          />
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-1">
+              <ProductImageManager
+                localFile={localPrimaryImageFile}
+                onLocalFileChange={setLocalPrimaryImageFile}
+                disabled={isSubmitting}
+              />
+            </div>
+            <div className="lg:col-span-2">
+              <ProductGalleryManager
+                gallery={[]}
+                localFiles={localGalleryFiles}
+                onLocalFilesChange={setLocalGalleryFiles}
+                disabled={isSubmitting}
+              />
+            </div>
+          </div>
         </section>
 
         {/* 4. Specifications */}

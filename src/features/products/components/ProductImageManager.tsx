@@ -1,5 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { useUpdateProductImage, useDeleteProductImage } from '../hooks/useProduct';
 import { Product } from '../types';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { MediaSelectorModal } from '@/features/media/components/MediaSelectorModal';
 import { Media } from '@/features/media/types';
 import { urlToFile } from '@/lib/utils/media';
+import { getDisplaySku } from '../utils/product-fallbacks';
 import {
   FileImage,
   Image as ImageIcon,
@@ -19,9 +20,21 @@ import {
   X,
 } from 'lucide-react';
 
-export function ProductImageManager({ product }: { product: Product }) {
-  const updateImage = useUpdateProductImage(product.id);
-  const deleteImage = useDeleteProductImage(product.id);
+interface ProductImageManagerProps {
+  product?: Product;
+  localFile?: File | null;
+  onLocalFileChange?: (file: File | null) => void;
+  disabled?: boolean;
+}
+
+export function ProductImageManager({
+  product,
+  localFile = null,
+  onLocalFileChange,
+  disabled = false,
+}: ProductImageManagerProps) {
+  const updateImage = useUpdateProductImage(product?.id || '');
+  const deleteImage = useDeleteProductImage(product?.id || '');
 
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isMediaModalOpen, setIsMediaModalOpen] = useState(false);
@@ -29,6 +42,21 @@ export function ProductImageManager({ product }: { product: Product }) {
   const [isDragging, setIsDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const localPreviewUrl = useMemo(
+    () => (localFile ? URL.createObjectURL(localFile) : null),
+    [localFile]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+    };
+  }, [localPreviewUrl]);
+
+  const activeImageUrl = product?.imageUrl || localPreviewUrl || null;
+  const displayName = product?.name || 'New product';
+  const displaySku = getDisplaySku(product?.sku);
 
   const uploadFile = (file?: File) => {
     if (!file) return;
@@ -46,6 +74,12 @@ export function ProductImageManager({ product }: { product: Product }) {
       const message = 'This file type is not supported. Choose a JPG, PNG, or WebP image.';
       setValidationError(message);
       toast.error(message);
+      return;
+    }
+
+    if (!product && onLocalFileChange) {
+      onLocalFileChange(file);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
@@ -82,6 +116,10 @@ export function ProductImageManager({ product }: { product: Product }) {
 
   const confirmDelete = () => {
     setIsConfirmOpen(false);
+    if (!product && onLocalFileChange) {
+      onLocalFileChange(null);
+      return;
+    }
     deleteImage.mutate(undefined, {
       onSuccess: () => {
         toast.success('Image deleted successfully.');
@@ -100,6 +138,10 @@ export function ProductImageManager({ product }: { product: Product }) {
     setIsMediaModalOpen(false);
     try {
       const file = await urlToFile(media);
+      if (!product && onLocalFileChange) {
+        onLocalFileChange(file);
+        return;
+      }
       updateImage.mutate(file, {
         onSuccess: () => {
           toast.success('Image updated successfully from media library.');
@@ -120,7 +162,7 @@ export function ProductImageManager({ product }: { product: Product }) {
     }
   };
 
-  const isPending = updateImage.isPending || deleteImage.isPending;
+  const isPending = disabled || updateImage.isPending || deleteImage.isPending;
 
   return (
     <div className="space-y-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_4px_20px_rgba(15,38,68,0.04)] sm:p-6 transition-all hover:shadow-[0_8px_30px_rgba(15,38,68,0.07)]">
@@ -134,7 +176,8 @@ export function ProductImageManager({ product }: { product: Product }) {
             </span>
           </div>
           <p className="mt-1 text-xs leading-5 text-slate-500">
-            This is the main hero image displayed across the public catalog and search cards.
+            Main hero and catalog card image shown first on the product page and product cards (kept
+            separate from gallery photos).
           </p>
           <p className="mt-0.5 text-xs text-slate-600">
             <span className="font-semibold text-slate-700">Recommended size:</span> 800 × 800 px (or
@@ -155,11 +198,11 @@ export function ProductImageManager({ product }: { product: Product }) {
       <div className="space-y-4">
         {/* Image Preview Container */}
         <div className="group relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50 shadow-inner">
-          {product.imageUrl ? (
+          {activeImageUrl ? (
             <>
               <img
-                src={product.imageUrl}
-                alt={product.name}
+                src={activeImageUrl}
+                alt={displayName}
                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
               />
               {/* Hover Overlay Action Controls */}
@@ -273,7 +316,7 @@ export function ProductImageManager({ product }: { product: Product }) {
               Media Library
             </Button>
 
-            {product.imageUrl && (
+            {activeImageUrl && (
               <Button
                 type="button"
                 variant="outline"
@@ -290,7 +333,7 @@ export function ProductImageManager({ product }: { product: Product }) {
       </div>
 
       {/* Full-size Image Preview Modal */}
-      {isPreviewOpen && product.imageUrl && (
+      {isPreviewOpen && activeImageUrl && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm animate-in fade-in"
           onClick={() => setIsPreviewOpen(false)}
@@ -308,13 +351,13 @@ export function ProductImageManager({ product }: { product: Product }) {
               <X className="h-5 w-5" />
             </button>
             <img
-              src={product.imageUrl}
-              alt={product.name}
+              src={activeImageUrl}
+              alt={displayName}
               className="max-h-[82vh] w-auto rounded-xl object-contain"
             />
             <div className="p-3 text-center">
-              <p className="text-sm font-semibold text-slate-800">{product.name}</p>
-              <p className="text-xs text-slate-500">SKU: {product.sku}</p>
+              <p className="text-sm font-semibold text-slate-800">{displayName}</p>
+              {displaySku && <p className="text-xs text-slate-500">SKU: {displaySku}</p>}
             </div>
           </div>
         </div>

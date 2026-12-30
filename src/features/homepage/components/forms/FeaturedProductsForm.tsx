@@ -2,6 +2,7 @@
 import React from 'react';
 import { FeaturedProductsContent } from '../../types';
 import { useProducts } from '@/features/products/hooks/useProducts';
+import { getDisplaySku } from '@/features/products/utils/product-fallbacks';
 import { Trash2 } from 'lucide-react';
 
 interface Props {
@@ -39,11 +40,14 @@ export function FeaturedProductsForm({ content, onChange }: Props) {
           </option>
           {products
             .filter((p) => !content.productIds.includes(p.id))
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (SKU: {p.sku})
-              </option>
-            ))}
+            .map((p) => {
+              const displaySku = getDisplaySku(p.sku);
+              return (
+                <option key={p.id} value={p.id}>
+                  {displaySku ? `${p.name} (SKU: ${displaySku})` : p.name}
+                </option>
+              );
+            })}
         </select>
       </div>
 
@@ -82,7 +86,11 @@ export function FeaturedProductsForm({ content, onChange }: Props) {
                           <div className="truncate text-sm font-semibold text-gray-900">
                             {product.name}
                           </div>
-                          <div className="text-xs text-gray-500">SKU: {product.sku}</div>
+                          {getDisplaySku(product.sku) && (
+                            <div className="text-xs text-gray-500">
+                              SKU: {getDisplaySku(product.sku)}
+                            </div>
+                          )}
                         </>
                       ) : (
                         <div className="text-sm font-medium text-red-500">

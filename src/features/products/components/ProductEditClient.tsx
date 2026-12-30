@@ -17,8 +17,8 @@ import {
   useSetRelatedProducts,
   useUploadProductGallery,
   useReorderProductGallery,
-  useSetProductPrimaryImage,
   useDeleteProductGalleryImage,
+  useUpdateProductImage,
   useUploadProductVideos,
   useUpdateProductVideo,
   useReorderProductVideos,
@@ -41,6 +41,13 @@ import { Button } from '@/components/ui/button';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  getDisplaySku,
+  resolveEffectiveBrandId,
+} from '@/features/products/utils/product-fallbacks';
+import { urlToFile } from '@/lib/utils/media';
+import { productsService } from '@/features/products/products.service';
+import type { Media } from '@/features/media/types';
 
 export function ProductEditClient({ id }: { id: string }) {
   const router = useRouter();
@@ -60,8 +67,8 @@ export function ProductEditClient({ id }: { id: string }) {
 
   const uploadGallery = useUploadProductGallery(id);
   const reorderGallery = useReorderProductGallery(id);
-  const setPrimaryGallery = useSetProductPrimaryImage(id);
   const deleteGallery = useDeleteProductGalleryImage(id);
+  const updateImage = useUpdateProductImage(id);
 
   const uploadVideos = useUploadProductVideos(id);
   const updateVideo = useUpdateProductVideo(id);
@@ -143,7 +150,12 @@ export function ProductEditClient({ id }: { id: string }) {
     setIsSavingAll(true);
 
     try {
-      await updateProduct.mutateAsync({ ...payload, overview: currentOverview });
+      const resolvedBrandId = await resolveEffectiveBrandId(payload.brandId);
+      await updateProduct.mutateAsync({
+        ...payload,
+        brandId: resolvedBrandId,
+        overview: currentOverview,
+      });
       if (specsDraft !== undefined) {
         await updateSpecs.mutateAsync({ specifications: cleanSpecs });
         setSpecsDraft(undefined);
@@ -201,6 +213,8 @@ export function ProductEditClient({ id }: { id: string }) {
     });
   };
 
+  const displaySku = getDisplaySku(product.sku);
+
   return (
     <div className="space-y-6 pb-20">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -214,7 +228,7 @@ export function ProductEditClient({ id }: { id: string }) {
         <div className="flex-1">
           <PageHeader
             title={product.name}
-            description={product.sku ? `SKU: ${product.sku}` : undefined}
+            description={displaySku ? `SKU: ${displaySku}` : undefined}
           />
         </div>
         <Button
@@ -272,7 +286,7 @@ export function ProductEditClient({ id }: { id: string }) {
             <div>
               <h3 className="text-base font-semibold text-gray-900">3. Product Gallery</h3>
               <p className="text-xs text-gray-500">
-                Primary catalog image and additional high-resolution gallery photos.
+                Separate primary hero/card image and additional high-resolution gallery photos.
               </p>
             </div>
             <span className="inline-flex items-center gap-1 self-start sm:self-auto rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
@@ -289,16 +303,50 @@ export function ProductEditClient({ id }: { id: string }) {
               <ProductGalleryManager
                 gallery={product.gallery || []}
                 onUploadAsync={async (files) => {
+                  // Preserve an already-uploaded Primary Product Image when adding the first gallery item
+                  const shouldPreservePrimary =
+                    (product.gallery?.length ?? 0) === 0 && Boolean(product.imageUrl);
+                  const primarySnapshot = shouldPreservePrimary
+                    ? await urlToFile({
+                        publicUrl: product.imageUrl!,
+                        fileName: 'primary-image.png',
+                      } as Media).catch(() => null)
+                    : null;
+
                   await uploadGallery.mutateAsync(files);
+
+                  if (primarySnapshot) {
+                    const refreshed = await productsService.getProductById(product.id);
+                    if (refreshed?.data?.imageUrl !== product.imageUrl) {
+                      await updateImage.mutateAsync(primarySnapshot);
+                    }
+                  }
                 }}
                 onReorderAsync={async (imageIds) => {
                   await reorderGallery.mutateAsync(imageIds);
                 }}
-                onSetPrimaryAsync={async (galleryImageId) => {
-                  await setPrimaryGallery.mutateAsync(galleryImageId);
-                }}
                 onDeleteAsync={async (galleryImageId) => {
+                  const targetImg = (product.gallery || []).find((g) => g.id === galleryImageId);
+                  const shouldPreservePrimary = Boolean(
+                    targetImg?.isPrimary &&
+                    product.imageUrl &&
+                    product.imageUrl !== targetImg.publicUrl
+                  );
+                  const primarySnapshot = shouldPreservePrimary
+                    ? await urlToFile({
+                        publicUrl: product.imageUrl!,
+                        fileName: 'primary-image.png',
+                      } as Media).catch(() => null)
+                    : null;
+
                   await deleteGallery.mutateAsync(galleryImageId);
+
+                  if (primarySnapshot) {
+                    const refreshed = await productsService.getProductById(product.id);
+                    if (refreshed?.data?.imageUrl !== product.imageUrl) {
+                      await updateImage.mutateAsync(primarySnapshot);
+                    }
+                  }
                 }}
               />
             </div>

@@ -1,4 +1,5 @@
 import { EnquiryLineItem } from '../types';
+import { getDisplaySku } from '@/features/products/utils/product-fallbacks';
 import {
   Table,
   TableBody,
@@ -91,7 +92,11 @@ export function LineItemsTable({ items }: { items?: EnquiryLineItem[] }) {
                 <p className="font-semibold text-slate-900">
                   {item.productName || 'Historical / Custom Product'}
                 </p>
-                <p className="mt-0.5 font-mono text-xs text-slate-500">SKU: {item.sku || 'N/A'}</p>
+                {getDisplaySku(item.sku) && (
+                  <p className="mt-0.5 font-mono text-xs text-slate-500">
+                    SKU: {getDisplaySku(item.sku)}
+                  </p>
+                )}
               </div>
               <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
                 Qty {item.quantity}
@@ -115,7 +120,7 @@ export function LineItemsTable({ items }: { items?: EnquiryLineItem[] }) {
             {displayItems.map((item) => (
               <TableRow key={item.id} className="hover:bg-slate-50/50">
                 <TableCell className="font-mono text-xs font-semibold text-slate-700">
-                  {item.sku || '—'}
+                  {getDisplaySku(item.sku) || '—'}
                 </TableCell>
                 <TableCell className="font-medium text-slate-900">
                   {item.productName || (

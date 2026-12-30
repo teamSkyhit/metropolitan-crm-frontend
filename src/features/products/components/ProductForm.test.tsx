@@ -5,7 +5,12 @@ import { ProductForm } from './ProductForm';
 
 vi.mock('@/features/brands/hooks/useBrands', () => ({
   useBrands: () => ({
-    data: { data: [{ id: 'brand-1', name: 'Bonfiglioli' }] },
+    data: {
+      data: [
+        { id: 'brand-1', name: 'Bonfiglioli', slug: 'bonfiglioli' },
+        { id: 'brand-unbranded', name: 'Unbranded', slug: 'unbranded' },
+      ],
+    },
     isLoading: false,
   }),
 }));
@@ -20,16 +25,17 @@ vi.mock('@/features/categories/hooks/useCategories', () => ({
 afterEach(cleanup);
 
 describe('ProductForm', () => {
-  it('shows clear inline errors when required fields are missing', () => {
+  it('shows clear inline errors when required fields are missing while Brand and SKU remain optional', () => {
     const onSubmit = vi.fn();
     render(<ProductForm mode="create" onSubmit={onSubmit} isPending={false} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Create Product' }));
 
     expect(screen.getByText('Enter a product name.')).toBeTruthy();
-    expect(screen.getByText('Select a brand.')).toBeTruthy();
+    expect(screen.queryByText('Select a brand.')).toBeNull();
     expect(screen.getByText('Select a category.')).toBeTruthy();
     expect(screen.queryByText('Enter a unique SKU.')).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Unbranded' })).toBeNull();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -53,29 +59,87 @@ describe('ProductForm', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('submits normalized product data when the form is valid without SKU section', () => {
+  it('submits normalized product data without Brand and generates an internal SKU when SKU (Optional) is left blank', () => {
     const onSubmit = vi.fn();
     render(<ProductForm mode="create" onSubmit={onSubmit} isPending={false} />);
 
     expect(screen.queryByText('Internal Reference & Inventory')).toBeNull();
-    expect(screen.queryByLabelText(/SKU/i)).toBeNull();
+    expect(screen.getByLabelText(/SKU \(Optional\)/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/Product Name/), {
       target: { value: '  Industrial Gearbox  ' },
     });
-    fireEvent.change(screen.getByLabelText(/Brand/), { target: { value: 'brand-1' } });
     fireEvent.change(screen.getByLabelText(/Category/), { target: { value: 'category-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create Product' }));
 
     expect(onSubmit).toHaveBeenCalledOnce();
     const payload = onSubmit.mock.calls[0][0];
-    expect(payload.sku).toBeUndefined();
+    expect(payload.sku).toMatch(/^INTERNAL-[A-Z0-9]+-[A-Z0-9]+$/);
     expect(payload.name).toBe('Industrial Gearbox');
-    expect(payload.brandId).toBe('brand-1');
+    expect(payload.brandId).toBe('');
     expect(payload.categoryId).toBe('category-1');
   });
 
-  it('preserves existing SKU when editing a product that already has one', () => {
+  it('accepts an explicit SKU when entered in SKU (Optional)', () => {
+    const onSubmit = vi.fn();
+    render(<ProductForm mode="create" onSubmit={onSubmit} isPending={false} />);
+
+    fireEvent.change(screen.getByLabelText(/Product Name/), {
+      target: { value: 'Helical Gearbox' },
+    });
+    fireEvent.change(screen.getByLabelText(/SKU \(Optional\)/), {
+      target: { value: '  BON-HDO-100  ' },
+    });
+    fireEvent.change(screen.getByLabelText(/Category/), { target: { value: 'category-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Product' }));
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        name: 'Helical Gearbox',
+        sku: 'BON-HDO-100',
+        brandId: '',
+        categoryId: 'category-1',
+      })
+    );
+  });
+
+  it('hides internal placeholder SKU in edit input while clearing Unbranded fallback selection', () => {
+    const onSubmit = vi.fn();
+    render(
+      <ProductForm
+        mode="edit"
+        initialData={{
+          name: 'Industrial Gearbox',
+          sku: 'INTERNAL-ABC-123',
+          brandId: 'brand-unbranded',
+          brand: { id: 'brand-unbranded', name: 'Unbranded' },
+          categoryId: 'category-1',
+        }}
+        onSubmit={onSubmit}
+        isPending={false}
+      />
+    );
+
+    const brandSelect = screen.getByLabelText(/Brand/) as HTMLSelectElement;
+    const skuInput = screen.getByLabelText(/SKU \(Optional\)/) as HTMLInputElement;
+    expect(brandSelect.value).toBe('');
+    expect(skuInput.value).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0][0].sku).toBeUndefined();
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Industrial Gearbox',
+        brandId: '',
+        categoryId: 'category-1',
+      })
+    );
+  });
+
+  it('clears the fallback Unbranded selection on edit while preserving existing real SKU', () => {
     const onSubmit = vi.fn();
     render(
       <ProductForm
@@ -83,13 +147,19 @@ describe('ProductForm', () => {
         initialData={{
           name: 'Industrial Gearbox',
           sku: 'GBX-100',
-          brandId: 'brand-1',
+          brandId: 'brand-unbranded',
+          brand: { id: 'brand-unbranded', name: 'Unbranded' },
           categoryId: 'category-1',
         }}
         onSubmit={onSubmit}
         isPending={false}
       />
     );
+
+    const brandSelect = screen.getByLabelText(/Brand/) as HTMLSelectElement;
+    const skuInput = screen.getByLabelText(/SKU \(Optional\)/) as HTMLInputElement;
+    expect(brandSelect.value).toBe('');
+    expect(skuInput.value).toBe('GBX-100');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
@@ -98,7 +168,7 @@ describe('ProductForm', () => {
       expect.objectContaining({
         name: 'Industrial Gearbox',
         sku: 'GBX-100',
-        brandId: 'brand-1',
+        brandId: '',
         categoryId: 'category-1',
       })
     );
