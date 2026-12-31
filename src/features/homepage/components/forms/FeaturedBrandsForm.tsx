@@ -2,6 +2,7 @@
 import React from 'react';
 import { FeaturedBrandsContent } from '../../types';
 import { useBrands } from '@/features/brands/hooks/useBrands';
+import { isFallbackUnbrandedBrand } from '@/features/products/utils/product-fallbacks';
 import { Trash2 } from 'lucide-react';
 
 interface Props {
@@ -38,7 +39,7 @@ export function FeaturedBrandsForm({ content, onChange }: Props) {
             Select a brand to add
           </option>
           {brands
-            .filter((b) => !content.brandIds.includes(b.id))
+            .filter((b) => !content.brandIds.includes(b.id) && !isFallbackUnbrandedBrand(b))
             .map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}

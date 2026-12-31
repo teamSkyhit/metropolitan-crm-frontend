@@ -113,7 +113,7 @@ export function CategoryTable({ categories, isLoading }: CategoryTableProps) {
       {/* Mobile Card Layout */}
       <div className="divide-y divide-slate-100 md:hidden">
         {categories.map((category, index) => {
-          const previewImage = category.imageUrl || category.bannerUrl;
+          const previewImage = category.bannerUrl || category.imageUrl;
           return (
             <div key={category.id} className="p-4 space-y-3">
               <div className="flex items-start gap-3">
@@ -247,7 +247,7 @@ export function CategoryTable({ categories, isLoading }: CategoryTableProps) {
           </TableHeader>
           <TableBody>
             {categories.map((category, index) => {
-              const previewImage = category.imageUrl || category.bannerUrl;
+              const previewImage = category.bannerUrl || category.imageUrl;
               return (
                 <TableRow
                   key={category.id}

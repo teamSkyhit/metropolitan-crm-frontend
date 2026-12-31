@@ -3,6 +3,7 @@ import { useCallback, useState, useEffect } from 'react';
 import { useDebounce } from '@/lib/hooks/useDebounce';
 import { useBrands } from '@/features/brands/hooks/useBrands';
 import { useCategories } from '@/features/categories/hooks/useCategories';
+import { isFallbackUnbrandedBrand } from '@/features/products/utils/product-fallbacks';
 
 export function ProductFilters() {
   const router = useRouter();
@@ -22,7 +23,7 @@ export function ProductFilters() {
   const { data: brandsData } = useBrands({ limit: 100 });
   const { data: categoriesData } = useCategories({ limit: 100 });
 
-  const brands = brandsData?.data || [];
+  const brands = (brandsData?.data || []).filter((b) => !isFallbackUnbrandedBrand(b));
   const categories = categoriesData?.data || [];
 
   const createQueryString = useCallback(
