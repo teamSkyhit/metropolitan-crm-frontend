@@ -8,16 +8,16 @@
 [build.environment]
   NODE_VERSION = "20"
   NEXT_TELEMETRY_DISABLED = "1"
-  BACKEND_INTERNAL_URL = "https://metropolitan-staging-1d6f.up.railway.app"
+  BACKEND_INTERNAL_URL = "https://api.metroind.com.au"
 
 [[redirects]]
   from = "/api/v1/*"
-  to = "https://metropolitan-staging-1d6f.up.railway.app/api/v1/:splat"
+  to = "https://api.metroind.com.au/api/v1/:splat"
   status = 200
   force = true
 
 [[redirects]]
   from = "/uploads/*"
-  to = "https://metropolitan-staging-1d6f.up.railway.app/uploads/:splat"
+  to = "https://api.metroind.com.au/uploads/:splat"
   status = 200
   force = true

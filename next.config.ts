@@ -9,10 +9,8 @@ const nextConfig: NextConfig = {
     const backendUrl =
       process.env.BACKEND_INTERNAL_URL ||
       process.env.NEXT_PUBLIC_API_URL ||
-      'https://metropolitan-staging-1d6f.up.railway.app';
-    const baseUrl = backendUrl.startsWith('http')
-      ? backendUrl
-      : 'https://metropolitan-staging-1d6f.up.railway.app';
+      'https://api.metroind.com.au';
+    const baseUrl = backendUrl.startsWith('http') ? backendUrl : 'https://api.metroind.com.au';
 
     const cleanBaseUrl = baseUrl.replace(/\/api\/v1\/?$/, '').replace(/\/$/, '');
 

@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import { useProducts } from '@/features/products/hooks/useProducts';
 import { RelatedProductSummary } from '@/features/products/types';
+import { getDisplaySku } from '@/features/products/utils/product-fallbacks';
 import { Search, X, ArrowUp, ArrowDown, Image as ImageIcon, Plus } from 'lucide-react';
 
 interface RelatedProductsSelectorProps {
@@ -42,7 +43,7 @@ export function RelatedProductsSelector({
     id: string;
     name: string;
     slug?: string;
-    sku: string;
+    sku?: string | null;
     imageUrl?: string | null;
     price?: number | null;
     priceVisibility?: boolean;
@@ -100,7 +101,9 @@ export function RelatedProductsSelector({
                   </div>
                   <div className="truncate">
                     <p className="text-sm font-medium text-gray-900 truncate">{p.name}</p>
-                    <p className="text-xs text-gray-500 font-mono">SKU: {p.sku}</p>
+                    {getDisplaySku(p.sku) && (
+                      <p className="text-xs text-gray-500 font-mono">SKU: {getDisplaySku(p.sku)}</p>
+                    )}
                   </div>
                 </div>
 
@@ -194,7 +197,11 @@ export function RelatedProductsSelector({
                   </div>
                   <div className="truncate">
                     <p className="text-xs font-medium text-gray-800 truncate">{p.name}</p>
-                    <p className="text-[10px] text-gray-500 font-mono">SKU: {p.sku}</p>
+                    {getDisplaySku(p.sku) && (
+                      <p className="text-[10px] text-gray-500 font-mono">
+                        SKU: {getDisplaySku(p.sku)}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <button

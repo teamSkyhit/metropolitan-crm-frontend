@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import { Product } from '../types';
+import { getDisplaySku, isFallbackUnbrandedBrand } from '../utils/product-fallbacks';
 import {
   Table,
   TableBody,
@@ -84,7 +85,7 @@ export function ProductTable({ products, isLoading }: { products: Product[]; isL
                       </p>
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className="font-mono text-[11px] font-medium text-slate-500">
-                          SKU: {product.sku}
+                          {getDisplaySku(product.sku) ? `SKU: ${getDisplaySku(product.sku)}` : '—'}
                         </span>
                         {product.hotDeal && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-600 ring-1 ring-inset ring-rose-500/20">
@@ -97,7 +98,9 @@ export function ProductTable({ products, isLoading }: { products: Product[]; isL
                   </div>
                 </TableCell>
                 <TableCell className="py-3.5">
-                  <p className="text-sm font-semibold text-slate-800">{product.brand.name}</p>
+                  <p className="text-sm font-semibold text-slate-800">
+                    {isFallbackUnbrandedBrand(product.brand) ? 'No Brand' : product.brand.name}
+                  </p>
                   <p className="text-xs text-slate-500">{product.category.name}</p>
                 </TableCell>
                 <TableCell className="py-3.5">
