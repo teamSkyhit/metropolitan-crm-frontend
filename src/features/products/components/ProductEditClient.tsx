@@ -248,10 +248,13 @@ export function ProductEditClient({ id }: { id: string }) {
         {[
           ['#product-core', '1. Basic Info'],
           ['#product-brand', '2. Brand'],
-          ['#product-gallery', '3. Gallery & Media'],
-          ['#product-specifications', '4. Specifications'],
-          ['#product-related', '5. Related Products'],
-          ['#product-legacy', '6. Inactive / Supplementary'],
+          ['#product-primary-image', 'Primary Image'],
+          ['#product-gallery', 'Product Gallery'],
+          ['#product-videos', 'Videos'],
+          ['#product-documents', 'Documents (PDFs)'],
+          ['#product-specifications', 'Specifications'],
+          ['#product-related', 'Related Products'],
+          ['#product-legacy', 'Supplementary'],
         ].map(([href, label]) => (
           <a
             key={href}
@@ -263,43 +266,117 @@ export function ProductEditClient({ id }: { id: string }) {
         ))}
       </nav>
 
-      {/* Sequential Form Sections Matching Website Flow */}
+      {/* 2-Column Layout: Left Content (2/3) + Right Media Sidebar (1/3) */}
       <div className="space-y-8">
-        {/* Core Product Form: Basic Info, Brand, SEO */}
-        <div id="product-core" className="scroll-mt-24">
-          <ProductForm
-            formId="product-core-form"
-            hideSubmitBar
-            initialData={product}
-            mode="edit"
-            onSubmit={handleUpdate}
-            isPending={isSavingAll}
-          />
-        </div>
-
-        {/* ── 3. Product Gallery & Media ── */}
-        <section
-          id="product-gallery"
-          className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6 space-y-6"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-3 gap-2">
-            <div>
-              <h3 className="text-base font-semibold text-gray-900">3. Product Gallery</h3>
-              <p className="text-xs text-gray-500">
-                Separate primary hero/card image and additional high-resolution gallery photos.
-              </p>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          {/* Left Column: Core Info & Content Sections */}
+          <div className="lg:col-span-2 space-y-6">
+            <div id="product-core" className="scroll-mt-24">
+              <ProductForm
+                formId="product-core-form"
+                hideSubmitBar
+                initialData={product}
+                mode="edit"
+                onSubmit={handleUpdate}
+                isPending={isSavingAll}
+              />
             </div>
-            <span className="inline-flex items-center gap-1 self-start sm:self-auto rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-              <Eye className="w-3 h-3 text-emerald-600" />
-              Visible on Website
-            </span>
+
+            {/* Technical Specifications */}
+            <div id="product-specifications" className="scroll-mt-24">
+              <ProductSpecificationsEditor
+                value={currentSpecs}
+                onChange={(next) => {
+                  setSpecsDraft(next);
+                  setSpecsError(null);
+                }}
+                disabled={isSavingAll}
+                externalError={specsError}
+              />
+            </div>
+
+            {/* Related Products */}
+            <section
+              id="product-related"
+              className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-3 mb-4 gap-2">
+                <div>
+                  <h3 className="text-base font-semibold text-gray-900">Related Products</h3>
+                  <p className="text-xs text-gray-500">
+                    Select other products from the catalog to recommend on this product&apos;s
+                    detail page.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1 self-start sm:self-auto rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                  <Eye className="w-3 h-3 text-emerald-600" />
+                  Visible on Website
+                </span>
+              </div>
+              <RelatedProductsSelector
+                currentProductId={product.id}
+                selectedProducts={product.relatedProducts || []}
+                onChange={async (newRelated) => {
+                  await setRelatedProducts.mutateAsync(newRelated.map((p) => p.id));
+                }}
+                disabled={setRelatedProducts.isPending}
+              />
+            </section>
+
+            {/* Inactive / Supplementary Sections */}
+            <section id="product-legacy" className="scroll-mt-24 space-y-6">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
+                <h3 className="text-base font-bold text-slate-900">
+                  Inactive / Supplementary Sections
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Supplementary content preserved in the database.
+                </p>
+              </div>
+
+              {/* Product Overview & Diagram */}
+              <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6">
+                <ProductOverviewEditor
+                  value={currentOverview}
+                  onChange={setOverviewDraft}
+                  disabled={isSavingAll}
+                />
+              </div>
+
+              {/* Key Benefits */}
+              <div
+                id="product-benefits"
+                className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
+              >
+                <ProductKeyBenefitsEditor
+                  benefits={product.keyBenefits || []}
+                  onAddAsync={async (ben) => {
+                    await addKeyBenefit.mutateAsync(ben);
+                  }}
+                  onUpdateAsync={async (benefitId, ben) => {
+                    await updateKeyBenefit.mutateAsync({ benefitId, payload: ben });
+                  }}
+                  onReorderAsync={async (ids) => {
+                    await reorderKeyBenefits.mutateAsync(ids);
+                  }}
+                  onDeleteAsync={async (benefitId) => {
+                    await deleteKeyBenefit.mutateAsync(benefitId);
+                  }}
+                />
+              </div>
+            </section>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-1">
+          {/* Right Column: Media Subresources (Primary Image, Gallery, Videos, Documents) */}
+          <div className="lg:col-span-1 space-y-6">
+            <div id="product-primary-image" className="scroll-mt-24">
               <ProductImageManager product={product} />
             </div>
-            <div className="lg:col-span-2">
+
+            <div
+              id="product-gallery"
+              className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
+            >
               <ProductGalleryManager
                 gallery={product.gallery || []}
                 onUploadAsync={async (files) => {
@@ -350,102 +427,11 @@ export function ProductEditClient({ id }: { id: string }) {
                 }}
               />
             </div>
-          </div>
-        </section>
 
-        {/* ── 4. Technical Specifications ── */}
-        <div id="product-specifications" className="scroll-mt-24">
-          <ProductSpecificationsEditor
-            value={currentSpecs}
-            onChange={(next) => {
-              setSpecsDraft(next);
-              setSpecsError(null);
-            }}
-            disabled={isSavingAll}
-            externalError={specsError}
-          />
-        </div>
-
-        {/* ── 5. Related Products ── */}
-        <section
-          id="product-related"
-          className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-3 mb-4 gap-2">
-            <div>
-              <h3 className="text-base font-semibold text-gray-900">5. Related Products</h3>
-              <p className="text-xs text-gray-500">
-                Select other products from the catalog to recommend on this product&apos;s detail
-                page.
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1 self-start sm:self-auto rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-              <Eye className="w-3 h-3 text-emerald-600" />
-              Visible on Website
-            </span>
-          </div>
-          <RelatedProductsSelector
-            currentProductId={product.id}
-            selectedProducts={product.relatedProducts || []}
-            onChange={async (newRelated) => {
-              await setRelatedProducts.mutateAsync(newRelated.map((p) => p.id));
-            }}
-            disabled={setRelatedProducts.isPending}
-          />
-        </section>
-
-        {/* ── 6. Inactive / Supplementary Sections ── */}
-        <section id="product-legacy" className="scroll-mt-24 space-y-6">
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
-            <h3 className="text-base font-bold text-slate-900">
-              6. Inactive / Supplementary Sections
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Supplementary media and legacy content preserved in the database.
-            </p>
-          </div>
-
-          {/* Product Overview & Diagram */}
-          <div className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6">
-            <ProductOverviewEditor
-              value={currentOverview}
-              onChange={setOverviewDraft}
-              disabled={isSavingAll}
-            />
-          </div>
-
-          {/* Key Benefits */}
-          <div
-            id="product-benefits"
-            className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-4 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
-          >
-            <ProductKeyBenefitsEditor
-              benefits={product.keyBenefits || []}
-              onAddAsync={async (ben) => {
-                await addKeyBenefit.mutateAsync(ben);
-              }}
-              onUpdateAsync={async (benefitId, ben) => {
-                await updateKeyBenefit.mutateAsync({ benefitId, payload: ben });
-              }}
-              onReorderAsync={async (ids) => {
-                await reorderKeyBenefits.mutateAsync(ids);
-              }}
-              onDeleteAsync={async (benefitId) => {
-                await deleteKeyBenefit.mutateAsync(benefitId);
-              }}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Videos */}
             <div
               id="product-videos"
-              className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
+              className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
             >
-              <h4 className="text-sm font-semibold text-gray-900 mb-1">Product Videos</h4>
-              <p className="text-xs text-gray-500 mb-3">
-                Optional video demonstrations (MP4/WebM).
-              </p>
               <ProductVideoManager
                 videos={product.videos || []}
                 onUploadAsync={async (files, title) => {
@@ -463,17 +449,10 @@ export function ProductEditClient({ id }: { id: string }) {
               />
             </div>
 
-            {/* Documents */}
             <div
               id="product-documents"
-              className="rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
+              className="scroll-mt-24 rounded-2xl border border-[#e2e8f0] bg-white p-5 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:p-6"
             >
-              <h4 className="text-sm font-semibold text-gray-900 mb-1">
-                Technical Documents (PDF)
-              </h4>
-              <p className="text-xs text-gray-500 mb-3">
-                Product brochures, user manuals, and technical spec sheets.
-              </p>
               <ProductDocumentManager
                 documents={product.documents || []}
                 onUploadAsync={async (files, title) => {
@@ -491,7 +470,7 @@ export function ProductEditClient({ id }: { id: string }) {
               />
             </div>
           </div>
-        </section>
+        </div>
 
         {/* Bottom Page Action Bar */}
         <div className="flex flex-col gap-3 rounded-2xl border border-[#e2e8f0] bg-white px-5 py-4 shadow-[0_5px_22px_rgba(15,38,68,0.04)] sm:flex-row sm:items-center sm:justify-between sm:px-6">
